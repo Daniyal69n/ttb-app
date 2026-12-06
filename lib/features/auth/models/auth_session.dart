@@ -1,0 +1,53 @@
+enum UserRole {
+  employee,
+  manager,
+  administrator,
+  gmAdministrator,
+  ceoSuperAdmin,
+  storeKeeper,
+}
+
+class AuthUser {
+  const AuthUser({
+    required this.id,
+    required this.email,
+    required this.role,
+    this.displayName,
+    this.profile = const EmployeeProfile(),
+  });
+
+  final String id;
+  final String email;
+  final UserRole role;
+  final String? displayName;
+  final EmployeeProfile profile;
+}
+
+class EmployeeProfile {
+  const EmployeeProfile({
+    this.phoneNumber,
+    this.department,
+    this.jobTitle,
+    this.supervisorName,
+    this.dateOfBirth,
+    this.address,
+    this.emergencyContactName,
+    this.emergencyContactPhone,
+  });
+
+  final String? phoneNumber;
+  final String? department;
+  final String? jobTitle;
+  final String? supervisorName;
+  final DateTime? dateOfBirth;
+  final String? address;
+  final String? emergencyContactName;
+  final String? emergencyContactPhone;
+}
+
+class AuthSession {
+  const AuthSession({required this.user, this.expiresAt});
+
+  final AuthUser user;
+  final DateTime? expiresAt;
+}

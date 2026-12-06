@@ -1,0 +1,451 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/constants/app_colors.dart';
+import '../../../core/routes/app_routes.dart';
+import '../../auth/models/auth_session.dart';
+import '../models/employee_dashboard_data.dart';
+import '../models/employee_location.dart';
+import '../models/offline_place.dart';
+import '../services/daily_sheet_service.dart';
+import '../services/employee_dashboard_data_service.dart';
+import '../services/geolocator_location_service.dart';
+import '../services/leave_management_service.dart';
+import '../services/location_service.dart';
+import '../services/offline_place_lookup_service.dart';
+import '../widgets/employee_home_tab.dart';
+import 'daily_sheet_screen.dart';
+import 'employee_profile_tab.dart';
+import 'leave_management_screen.dart';
+import 'my_attendance_screen.dart';
+
+enum _LocationDialogAction {
+  retry,
+  openAppSettings,
+  openLocationSettings,
+  returnToLogin,
+}
+
+class EmployeeDashboardScreen extends StatefulWidget {
+  const EmployeeDashboardScreen({
+    super.key,
+    required this.session,
+    this.locationService = const GeolocatorLocationService(),
+    this.placeLookupService = const OfflinePlaceLookupService(),
+    this.dashboardDataService =
+        const UnconfiguredEmployeeDashboardDataService(),
+    this.attendanceCalendarPolicy = const AttendanceCalendarPolicy(),
+    this.dailySheetService = const UnconfiguredDailySheetService(),
+    this.leaveManagementService = const UnconfiguredLeaveManagementService(),
+  });
+
+  final AuthSession session;
+  final LocationService locationService;
+  final PlaceLookupService placeLookupService;
+  final EmployeeDashboardDataService dashboardDataService;
+  final AttendanceCalendarPolicy attendanceCalendarPolicy;
+  final DailySheetService dailySheetService;
+  final LeaveManagementService leaveManagementService;
+
+  @override
+  State<EmployeeDashboardScreen> createState() =>
+      _EmployeeDashboardScreenState();
+}
+
+class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
+    with WidgetsBindingObserver {
+  EmployeeLocation? _location;
+  PlaceLookupResult? _placeLookupResult;
+  String? _placeLookupError;
+  bool _isLookingUpPlace = false;
+  bool _isLoadingLocation = false;
+  bool _awaitingSettingsResume = false;
+  int _selectedTab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _requestLocationDisclosure();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _awaitingSettingsResume) {
+      _awaitingSettingsResume = false;
+      _loadLocation();
+    }
+  }
+
+  Future<void> _requestLocationDisclosure() async {
+    final allowed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Location Access'),
+        content: const Text(
+          'TTB OpsDesk needs your current GPS location to verify your '
+          'attendance and location.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Reject'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Allow Location'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return;
+    if (allowed != true) {
+      _returnToLogin();
+      return;
+    }
+    await _loadLocation();
+  }
+
+  Future<void> _loadLocation() async {
+    if (!mounted) return;
+    setState(() => _isLoadingLocation = true);
+
+    try {
+      var permission = await widget.locationService.checkPermission();
+      if (permission == LocationPermissionState.denied) {
+        permission = await widget.locationService.requestPermission();
+      }
+
+      if (permission == LocationPermissionState.permanentlyDenied) {
+        await _showLocationIssue(
+          reason: LocationFailureReason.permissionPermanentlyDenied,
+          title: 'Location Permission Required',
+          message:
+              'Location permission is permanently denied. Enable location '
+              'permission for TTB OpsDesk in Android Settings to continue.',
+        );
+        return;
+      }
+
+      if (permission == LocationPermissionState.denied) {
+        await _showLocationIssue(
+          reason: LocationFailureReason.permissionDenied,
+          title: 'Location Permission Required',
+          message:
+              'Location permission is required to access the Employee '
+              'Dashboard.',
+        );
+        return;
+      }
+
+      if (!await widget.locationService.isLocationServiceEnabled()) {
+        await _showLocationIssue(
+          reason: LocationFailureReason.serviceDisabled,
+          title: 'GPS Is Disabled',
+          message:
+              'Please enable your phone’s GPS/location services to verify '
+              'your attendance.',
+        );
+        return;
+      }
+
+      final location = await widget.locationService.getCurrentLocation();
+      if (!mounted) return;
+      setState(() {
+        _location = location;
+        _placeLookupResult = null;
+        _placeLookupError = null;
+        _isLookingUpPlace = true;
+      });
+
+      try {
+        final place = await widget.placeLookupService.lookup(location);
+        if (mounted) {
+          setState(() => _placeLookupResult = place);
+        }
+      } on OfflinePlaceDataException catch (error) {
+        if (mounted) {
+          setState(() => _placeLookupError = error.message);
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _isLookingUpPlace = false);
+        }
+      }
+    } on LocationAccessException catch (error) {
+      if (!mounted) return;
+      await _showLocationIssue(
+        reason: error.reason,
+        title: _titleFor(error.reason),
+        message: error.message,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingLocation = false);
+      }
+    }
+  }
+
+  String _titleFor(LocationFailureReason reason) {
+    return switch (reason) {
+      LocationFailureReason.permissionDenied ||
+      LocationFailureReason.permissionPermanentlyDenied =>
+        'Location Permission Required',
+      LocationFailureReason.serviceDisabled => 'GPS Is Disabled',
+      LocationFailureReason.unavailable => 'Location Unavailable',
+    };
+  }
+
+  Future<void> _showLocationIssue({
+    required LocationFailureReason reason,
+    required String title,
+    required String message,
+  }) async {
+    if (_isLoadingLocation) {
+      setState(() => _isLoadingLocation = false);
+    }
+
+    final action = await showDialog<_LocationDialogAction>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        final canOpenAppSettings =
+            reason == LocationFailureReason.permissionPermanentlyDenied;
+        final canOpenLocationSettings =
+            reason == LocationFailureReason.serviceDisabled;
+        final canRetry =
+            reason != LocationFailureReason.permissionPermanentlyDenied;
+
+        return AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(
+                dialogContext,
+              ).pop(_LocationDialogAction.returnToLogin),
+              child: const Text('Return to Login'),
+            ),
+            if (canOpenAppSettings)
+              TextButton(
+                onPressed: () => Navigator.of(
+                  dialogContext,
+                ).pop(_LocationDialogAction.openAppSettings),
+                child: const Text('Open Android Settings'),
+              ),
+            if (canOpenLocationSettings)
+              TextButton(
+                onPressed: () => Navigator.of(
+                  dialogContext,
+                ).pop(_LocationDialogAction.openLocationSettings),
+                child: const Text('Enable GPS'),
+              ),
+            if (canRetry)
+              FilledButton(
+                onPressed: () => Navigator.of(
+                  dialogContext,
+                ).pop(_LocationDialogAction.retry),
+                child: const Text('Try Again'),
+              ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _LocationDialogAction.retry:
+        await _loadLocation();
+      case _LocationDialogAction.returnToLogin:
+        _returnToLogin();
+      case _LocationDialogAction.openAppSettings:
+        await _openSettings(
+          widget.locationService.openAppSettings,
+          'Could not open Android Settings. Open app settings manually and '
+          'allow location permission.',
+        );
+      case _LocationDialogAction.openLocationSettings:
+        await _openSettings(
+          widget.locationService.openLocationSettings,
+          'Could not open location settings. Enable GPS in Android Settings '
+          'and try again.',
+        );
+    }
+  }
+
+  Future<void> _openSettings(
+    Future<bool> Function() openSettings,
+    String failureMessage,
+  ) async {
+    try {
+      _awaitingSettingsResume = true;
+      final opened = await openSettings();
+      if (!opened && mounted) {
+        _awaitingSettingsResume = false;
+        await _showLocationIssue(
+          reason: LocationFailureReason.unavailable,
+          title: 'Could Not Open Settings',
+          message: failureMessage,
+        );
+      }
+    } on LocationAccessException catch (error) {
+      _awaitingSettingsResume = false;
+      if (mounted) {
+        await _showLocationIssue(
+          reason: error.reason,
+          title: _titleFor(error.reason),
+          message: error.message,
+        );
+      }
+    }
+  }
+
+  void _returnToLogin() {
+    Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+  }
+
+  void _selectTab(int index) {
+    setState(() => _selectedTab = index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final location = _location;
+    return Scaffold(
+      backgroundColor: AppColors.black,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              AppColors.black,
+              Color(0xFF100B15),
+              Color(0xFF21102D),
+              AppColors.deepPurple,
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: location == null
+              ? _LocationGateProgress(isLoading: _isLoadingLocation)
+              : IndexedStack(
+                  index: _selectedTab,
+                  children: [
+                    EmployeeHomeTab(
+                      session: widget.session,
+                      location: location,
+                      dataService: widget.dashboardDataService,
+                      place: _placeLookupResult,
+                      placeLookupError: _placeLookupError,
+                      isLookingUpPlace: _isLookingUpPlace,
+                      onDailyReportTap: () => _selectTab(2),
+                    ),
+                    MyAttendanceScreen(
+                      session: widget.session,
+                      dataService: widget.dashboardDataService,
+                      locationService: widget.locationService,
+                      placeLookupService: widget.placeLookupService,
+                      leaveManagementService: widget.leaveManagementService,
+                      calendarPolicy: widget.attendanceCalendarPolicy,
+                    ),
+                    DailySheetScreen(
+                      session: widget.session,
+                      service: widget.dailySheetService,
+                    ),
+                    LeaveManagementScreen(
+                      session: widget.session,
+                      service: widget.leaveManagementService,
+                    ),
+                    EmployeeProfileTab(session: widget.session),
+                  ],
+                ),
+        ),
+      ),
+      bottomNavigationBar: location == null
+          ? null
+          : NavigationBar(
+              selectedIndex: _selectedTab,
+              onDestinationSelected: _selectTab,
+              backgroundColor: AppColors.darkSurface,
+              indicatorColor: AppColors.primaryPurple.withValues(alpha: 0.24),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.fact_check_outlined),
+                  selectedIcon: Icon(Icons.fact_check_rounded),
+                  label: 'Attendance',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.description_outlined),
+                  selectedIcon: Icon(Icons.description_rounded),
+                  label: 'Daily Sheet',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.beach_access_outlined),
+                  selectedIcon: Icon(Icons.beach_access_rounded),
+                  label: 'Leave',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.person_outline_rounded),
+                  selectedIcon: Icon(Icons.person_rounded),
+                  label: 'Profile',
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _LocationGateProgress extends StatelessWidget {
+  const _LocationGateProgress({required this.isLoading});
+
+  final bool isLoading;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isLoading)
+              const CircularProgressIndicator(color: AppColors.primaryPurple)
+            else
+              const Icon(
+                Icons.location_searching_rounded,
+                color: AppColors.primaryPurple,
+                size: 36,
+              ),
+            const SizedBox(height: 18),
+            Text(
+              isLoading
+                  ? 'Verifying location access…'
+                  : 'Location access is required to continue.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

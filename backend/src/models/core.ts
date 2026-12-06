@@ -1,0 +1,185 @@
+import mongoose, { Schema } from "mongoose";
+
+export const Roles = ["Employee", "GM Admin", "Tentative Sheet Admin", "Store Keeper", "CEO Super Admin"] as const;
+export type Role = typeof Roles[number];
+
+const ref = (model: string) => ({ type: Schema.Types.ObjectId, ref: model, required: true });
+
+const userSchema = new Schema({
+  employeeId: { type: String, unique: true, sparse: true, index: true },
+  fullName: { type: String, required: true, trim: true },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+  phone: { type: String, required: true, unique: true, trim: true },
+  cnic: { type: String, required: true, unique: true, trim: true },
+  passwordHash: { type: String, required: true, select: false },
+  role: { type: String, enum: Roles, required: true, index: true },
+  status: { type: String, enum: ["Pending", "Approved", "Rejected", "Inactive"], default: "Pending", index: true },
+  authVersion: { type: Number, default: 0 },
+  refreshTokenHash: { type: String, select: false },
+  lastLoginAt: Date,
+}, { timestamps: true });
+export const User = mongoose.models.User || mongoose.model("User", userSchema);
+
+const approvalSchema = new Schema({
+  user: ref("User"),
+  status: { type: String, enum: ["Pending", "Approved", "Rejected"], default: "Pending", index: true },
+  requestedRole: { type: String, enum: Roles, required: true },
+  approver: { type: Schema.Types.ObjectId, ref: "User" },
+  reason: String,
+  decidedAt: Date,
+}, { timestamps: true });
+approvalSchema.index({ user: 1, status: 1 });
+export const AccountApproval = mongoose.models.AccountApproval || mongoose.model("AccountApproval", approvalSchema);
+
+const registeredDeviceSchema = new Schema({
+  user: ref("User"),
+  publicKey: { type: String, required: true },
+  deviceModel: { type: String, required: true },
+  platform: { type: String, enum: ["android", "ios", "web"], required: true },
+  status: { type: String, enum: ["Pending", "Active", "Revoked", "Rejected"], default: "Pending", index: true },
+  approvedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  revokedAt: Date,
+  replacementOf: { type: Schema.Types.ObjectId, ref: "RegisteredDevice" },
+}, { timestamps: true });
+registeredDeviceSchema.index({ user: 1, status: 1 });
+registeredDeviceSchema.index({ user: 1, publicKey: 1 }, { unique: true });
+export const RegisteredDevice = mongoose.models.RegisteredDevice || mongoose.model("RegisteredDevice", registeredDeviceSchema);
+
+export const DeviceBindingRequest = mongoose.models.DeviceBindingRequest || mongoose.model("DeviceBindingRequest", new Schema({
+  user: ref("User"),
+  device: ref("RegisteredDevice"),
+  type: { type: String, enum: ["Initial", "Replacement"], default: "Initial" },
+  status: { type: String, enum: ["Pending", "Approved", "Rejected"], default: "Pending", index: true },
+  reason: String,
+  approver: { type: Schema.Types.ObjectId, ref: "User" },
+  decidedAt: Date,
+}, { timestamps: true }));
+
+const attendanceSessionSchema = new Schema({
+  user: ref("User"),
+  device: { type: Schema.Types.ObjectId, ref: "RegisteredDevice" },
+  sessionType: { type: String, enum: ["WS", "SB", "Normal"] },
+  checkInAt: { type: Date, required: true },
+  checkOutAt: Date,
+  checkInLocation: { latitude: Number, longitude: Number, address: String, accuracy: Number },
+  checkOutLocation: { latitude: Number, longitude: Number, address: String, accuracy: Number },
+  workingMinutes: { type: Number, default: 0 },
+}, { timestamps: true });
+export const AttendanceSession = mongoose.models.AttendanceSession || mongoose.model("AttendanceSession", attendanceSessionSchema);
+
+export const AttendanceDay = mongoose.models.AttendanceDay || mongoose.model("AttendanceDay", new Schema({
+  user: ref("User"),
+  date: { type: String, required: true, index: true },
+  status: { type: String, enum: ["Present", "LWP", "H", "Missing Check-out"], default: "Present" },
+  sessions: [{ type: Schema.Types.ObjectId, ref: "AttendanceSession" }],
+  totalWsMinutes: { type: Number, default: 0 },
+  totalSbMinutes: { type: Number, default: 0 },
+  totalWorkingMinutes: { type: Number, default: 0 },
+  correctionHistory: [{ previous: Schema.Types.Mixed, next: Schema.Types.Mixed, reason: String, by: { type: Schema.Types.ObjectId, ref: "User" }, at: Date }],
+}, { timestamps: true }));
+
+attendanceSessionSchema.index({ user: 1, checkInAt: -1 });
+mongoose.model("AttendanceDay").schema.index({ date: 1, user: 1 }, { unique: true });
+
+export const LeaveApplication = mongoose.models.LeaveApplication || mongoose.model("LeaveApplication", new Schema({
+  user: ref("User"),
+  category: { type: String, enum: ["CL", "SL", "EOL", "STL"], required: true },
+  fromDate: { type: String, required: true },
+  toDate: String,
+  fromTime: String,
+  toTime: String,
+  durationMinutes: Number,
+  reason: { type: String, required: true },
+  status: { type: String, enum: ["Pending", "Approved", "Rejected"], default: "Pending", index: true },
+  approver: { type: Schema.Types.ObjectId, ref: "User" },
+  decidedAt: Date,
+  reasonForDecision: String,
+}, { timestamps: true }));
+
+export const TentativeSheet = mongoose.models.TentativeSheet || mongoose.model("TentativeSheet", new Schema({
+  dateFor: { type: String, required: true },
+  cbre: String,
+  preparedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  content: { type: Schema.Types.Mixed, required: true, default: {} },
+  status: { type: String, enum: ["Draft", "Published"], default: "Draft", index: true },
+  publishedAt: Date,
+  pdf: { publicId: String, secureUrl: String, resourceType: String, format: String, bytes: Number, uploadedAt: Date },
+}, { timestamps: true }));
+
+export const TentativeSheetVersion = mongoose.models.TentativeSheetVersion || mongoose.model("TentativeSheetVersion", new Schema({
+  sheet: ref("TentativeSheet"),
+  version: { type: Number, required: true },
+  content: { type: Schema.Types.Mixed, required: true },
+  savedBy: ref("User"),
+}, { timestamps: true }));
+
+export const InventoryItem = mongoose.models.InventoryItem || mongoose.model("InventoryItem", new Schema({
+  name: { type: String, required: true, unique: true, index: true },
+  description: String,
+  usableStock: { type: Number, required: true, default: 0, min: 0 },
+  damagedStock: { type: Number, required: true, default: 0, min: 0 },
+  lostStock: { type: Number, required: true, default: 0, min: 0 },
+}, { timestamps: true }));
+
+export const StockTransaction = mongoose.models.StockTransaction || mongoose.model("StockTransaction", new Schema({
+  item: ref("InventoryItem"),
+  quantity: { type: Number, required: true, min: 1 },
+  type: { type: String, enum: ["Stock In", "Stock Out", "Issue", "Return", "Damage", "Lost"], required: true, index: true },
+  employee: { type: Schema.Types.ObjectId, ref: "User" },
+  recordedBy: ref("User"),
+  recordedByRole: { type: String, required: true },
+  notes: String,
+  issue: { type: Schema.Types.ObjectId, ref: "StockTransaction" },
+}, { timestamps: true }));
+mongoose.model("StockTransaction").schema.index({ createdAt: -1 });
+
+export const ItemIssue = mongoose.models.ItemIssue || mongoose.model("ItemIssue", new Schema({
+  item: ref("InventoryItem"),
+  employee: ref("User"),
+  quantity: { type: Number, required: true, min: 1 },
+  returnedQuantity: { type: Number, default: 0, min: 0 },
+  status: { type: String, enum: ["Issued", "Partially Returned", "Returned"], default: "Issued" },
+  issuedBy: ref("User"),
+}, { timestamps: true }));
+
+export const ItemReturn = mongoose.models.ItemReturn || mongoose.model("ItemReturn", new Schema({
+  issue: ref("ItemIssue"),
+  quantity: { type: Number, required: true, min: 1 },
+  condition: { type: String, enum: ["Good", "Damaged", "Lost"], default: "Good" },
+  receivedBy: ref("User"),
+}, { timestamps: true }));
+
+export const Expense = mongoose.models.Expense || mongoose.model("Expense", new Schema({
+  employee: ref("User"),
+  amount: { type: Number, required: true, min: 0 },
+  category: { type: String, required: true },
+  description: String,
+  expenseDate: { type: String, required: true },
+  approvalStatus: { type: String, enum: ["Pending", "Approved", "Rejected"], default: "Pending", index: true },
+  receipt: {
+    publicId: String, secureUrl: String, resourceType: String, format: String,
+    bytes: Number, uploadedBy: { type: Schema.Types.ObjectId, ref: "User" }, uploadedAt: Date,
+  },
+  approver: { type: Schema.Types.ObjectId, ref: "User" },
+}, { timestamps: true }));
+
+export const Notification = mongoose.models.Notification || mongoose.model("Notification", new Schema({
+  recipient: ref("User"),
+  type: { type: String, required: true },
+  title: { type: String, required: true },
+  message: { type: String, required: true },
+  readAt: Date,
+  link: String,
+}, { timestamps: true }));
+
+export const AuditLog = mongoose.models.AuditLog || mongoose.model("AuditLog", new Schema({
+  user: ref("User"),
+  role: { type: String, required: true },
+  action: { type: String, required: true, index: true },
+  targetRecord: String,
+  previousValue: Schema.Types.Mixed,
+  newValue: Schema.Types.Mixed,
+  reason: String,
+  device: { type: Schema.Types.ObjectId, ref: "RegisteredDevice" },
+  approval: Schema.Types.Mixed,
+}, { timestamps: true }));

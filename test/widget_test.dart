@@ -1,0 +1,91 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:opsdesk/app.dart';
+
+void main() {
+  testWidgets('renders the TTB OpsDesk splash branding', (tester) async {
+    await tester.pumpWidget(const TtbOpsDeskApp());
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.text('TTB OpsDesk'), findsOneWidget);
+    expect(find.text('Employee & Operations Management'), findsOneWidget);
+    expect(find.text('INTEGRITY  |  QUALITY  |  COMMITMENT'), findsOneWidget);
+    expect(find.text('POWERED BY T&T BROTHERS'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  });
+
+  testWidgets('shows splash for at least four seconds before login', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const TtbOpsDeskApp());
+
+    expect(find.text('Employee & Operations Management'), findsOneWidget);
+    expect(find.text('Welcome Back!'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 3999));
+    expect(find.text('Employee & Operations Management'), findsOneWidget);
+    expect(find.text('Welcome Back!'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Welcome Back!'), findsOneWidget);
+    expect(find.text('Employee & Operations Management'), findsNothing);
+  });
+
+  testWidgets('fits the splash branding on a compact screen', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const TtbOpsDeskApp());
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.text('TTB OpsDesk'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('centers splash content and footer at different widths', (
+    tester,
+  ) async {
+    for (final size in [
+      const Size(320, 568),
+      const Size(360, 640),
+      const Size(393, 852),
+      const Size(600, 960),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+
+      await tester.pumpWidget(const TtbOpsDeskApp());
+      await tester.pump(const Duration(milliseconds: 600));
+
+      for (final finder in [
+        find.byType(Image),
+        find.text('TTB OpsDesk'),
+        find.text('Employee & Operations Management'),
+        find.text('INTEGRITY  |  QUALITY  |  COMMITMENT'),
+        find.byType(CircularProgressIndicator),
+        find.text('POWERED BY T&T BROTHERS'),
+      ]) {
+        expect(
+          tester.getCenter(finder).dx,
+          closeTo(size.width / 2, 1),
+          reason: 'Expected $finder centered at width ${size.width}',
+        );
+      }
+
+      final footerBottom = tester
+          .getRect(find.text('POWERED BY T&T BROTHERS'))
+          .bottom;
+      expect(footerBottom, lessThan(size.height));
+      expect(tester.takeException(), isNull);
+    }
+
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  });
+}

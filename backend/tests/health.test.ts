@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import request from "supertest";
+import { createApp } from "../src/app.js";
+import { isCurrentAuthVersion } from "../src/services/authService.js";
+
+describe("TTB OpsDesk API", () => {
+  it("returns a healthy status", async () => {
+    const response = await request(createApp()).get("/health");
+    expect(response.status).toBe(200);
+    expect(response.body.success).toBe(true);
+    expect(response.body.data.status).toBe("ok");
+  });
+
+  describe("authentication version checks", () => {
+    it("accepts current and legacy version-zero tokens but rejects revoked tokens", () => {
+      expect(isCurrentAuthVersion(4, 4)).toBe(true);
+      expect(isCurrentAuthVersion(undefined, undefined)).toBe(true);
+      expect(isCurrentAuthVersion(3, 4)).toBe(false);
+      expect(isCurrentAuthVersion(undefined, 1)).toBe(false);
+    });
+  });
+
+  it("returns a consistent not-found response", async () => {
+    const response = await request(createApp()).get("/api/not-a-route");
+    expect(response.status).toBe(404);
+    expect(response.body.success).toBe(false);
+  });
+
+  it("does not allow public administrator provisioning", async () => {
+    const response = await request(createApp())
+      .post("/api/auth/users/admins")
+      .send({
+        fullName: "Unauthenticated",
+        email: "attacker@example.test",
+        phone: "03001234567",
+        cnic: "1234512345671",
+        password: "a-very-long-password",
+        role: "CEO Super Admin",
+      });
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("does not allow public account listing or editing", async () => {
+    const app = createApp();
+    const listResponse = await request(app).get("/api/auth/users");
+    const editResponse = await request(app)
+      .patch("/api/auth/users/507f1f77bcf86cd799439011")
+      .send({ fullName: "Changed Name", reason: "Test change" });
+
+    expect(listResponse.status).toBe(401);
+    expect(listResponse.body.error.code).toBe("UNAUTHORIZED");
+    expect(editResponse.status).toBe(401);
+    expect(editResponse.body.error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("rejects privileged role fields on public employee registration", async () => {
+    const response = await request(createApp())
+      .post("/api/auth/register")
+      .send({
+        fullName: "Role Escalation Test",
+        email: "role-escalation@example.test",
+        phone: "03001234567",
+        cnic: "1234512345671",
+        password: "a-very-long-password",
+        confirmPassword: "a-very-long-password",
+        role: "CEO Super Admin",
+      });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe("VALIDATION_ERROR");
+  });
+});

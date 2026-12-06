@@ -1,0 +1,70 @@
+import 'dart:async';
+
+import '../models/leave_management_data.dart';
+
+abstract interface class LeaveManagementService {
+  Stream<LeaveManagementOverview> watchForEmployee({
+    required String employeeId,
+    required int year,
+  });
+
+  Future<LeaveApplication> submitApplication(LeaveApplicationDraft draft);
+
+  Future<LeaveApplication> cancelApplication({
+    required String employeeId,
+    required String applicationId,
+  });
+
+  Future<LeaveApplication> decideApproval({
+    required String approverId,
+    required String applicationId,
+    required LeaveDecision decision,
+    String? comment,
+  });
+}
+
+class LeaveManagementServiceException implements Exception {
+  const LeaveManagementServiceException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class LeaveManagementServiceUnavailableException
+    extends LeaveManagementServiceException {
+  const LeaveManagementServiceUnavailableException([
+    super.message =
+        'Leave management is not connected yet. Balances, policies, and '
+        'applications are unavailable.',
+  ]);
+}
+
+class UnconfiguredLeaveManagementService implements LeaveManagementService {
+  const UnconfiguredLeaveManagementService();
+
+  @override
+  Stream<LeaveManagementOverview> watchForEmployee({
+    required String employeeId,
+    required int year,
+  }) => Stream.error(const LeaveManagementServiceUnavailableException());
+
+  @override
+  Future<LeaveApplication> submitApplication(LeaveApplicationDraft draft) =>
+      Future.error(const LeaveManagementServiceUnavailableException());
+
+  @override
+  Future<LeaveApplication> cancelApplication({
+    required String employeeId,
+    required String applicationId,
+  }) => Future.error(const LeaveManagementServiceUnavailableException());
+
+  @override
+  Future<LeaveApplication> decideApproval({
+    required String approverId,
+    required String applicationId,
+    required LeaveDecision decision,
+    String? comment,
+  }) => Future.error(const LeaveManagementServiceUnavailableException());
+}

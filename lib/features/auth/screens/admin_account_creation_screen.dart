@@ -1,0 +1,155 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/constants/app_colors.dart';
+import '../../../core/network/api_client.dart';
+
+class AdminAccountCreationScreen extends StatefulWidget {
+  const AdminAccountCreationScreen({super.key});
+
+  @override
+  State<AdminAccountCreationScreen> createState() =>
+      _AdminAccountCreationScreenState();
+}
+
+class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _email = TextEditingController();
+  final _phone = TextEditingController();
+  final _cnic = TextEditingController();
+  final _password = TextEditingController();
+  String _role = 'GM Admin';
+  bool _saving = false;
+  String? _message;
+  bool _success = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _email.dispose();
+    _phone.dispose();
+    _cnic.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _message = null;
+    });
+    final phone = _phone.text.replaceAll(RegExp(r'[\s()-]'), '');
+    final normalizedPhone = phone.startsWith('03')
+        ? '+92${phone.substring(1)}'
+        : phone;
+    try {
+      await ApiClient.instance.post(
+        '/auth/users/admins',
+        {
+          'fullName': _name.text.trim(),
+          'email': _email.text.trim(),
+          'phone': normalizedPhone,
+          'cnic': _cnic.text.replaceAll(RegExp(r'\D'), ''),
+          'password': _password.text,
+          'role': _role,
+        },
+        authenticated: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _success = true;
+        _message = '$_role account created. Its first device needs CEO approval.';
+        _name.clear();
+        _email.clear();
+        _phone.clear();
+        _cnic.clear();
+        _password.clear();
+      });
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _success = false;
+          _message = error.message;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.black,
+    appBar: AppBar(
+      title: const Text('Create Operations Account'),
+      backgroundColor: AppColors.darkSurface,
+    ),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text(
+            'Create GM Admin, Tentative Sheet Admin, or Store Keeper accounts. CEO accounts are created only during initial setup.',
+            style: TextStyle(color: AppColors.white),
+          ),
+          const SizedBox(height: 18),
+          DropdownButtonFormField<String>(
+            initialValue: _role,
+            decoration: const InputDecoration(labelText: 'Role'),
+            items: const [
+              DropdownMenuItem(value: 'GM Admin', child: Text('GM Admin')),
+              DropdownMenuItem(value: 'Tentative Sheet Admin', child: Text('Tentative Sheet Admin')),
+              DropdownMenuItem(value: 'Store Keeper', child: Text('Store Keeper')),
+            ],
+            onChanged: _saving ? null : (value) => setState(() => _role = value!),
+          ),
+          const SizedBox(height: 14),
+          Form(
+            key: _formKey,
+            child: Column(
+              children: [
+                _field(_name, 'Full name', validator: (value) => (value?.trim().length ?? 0) < 2 ? 'Enter a name.' : null),
+                _field(_email, 'Email', keyboardType: TextInputType.emailAddress, validator: (value) => value != null && value.contains('@') ? null : 'Enter a valid email.'),
+                _field(_phone, 'Pakistani mobile number', keyboardType: TextInputType.phone, validator: (value) => value != null && RegExp(r'^(03\d{9}|\+?923\d{9})$').hasMatch(value.replaceAll(RegExp(r'[\s()-]'), '')) ? null : 'Enter a valid mobile number.'),
+                _field(_cnic, 'CNIC', keyboardType: TextInputType.number, validator: (value) => value != null && value.replaceAll(RegExp(r'\D'), '').length == 13 ? null : 'Enter 13 CNIC digits.'),
+                _field(_password, 'Temporary password (12+ characters)', obscure: true, validator: (value) => (value?.length ?? 0) >= 12 ? null : 'Use at least 12 characters.'),
+              ],
+            ),
+          ),
+          if (_message != null) ...[
+            const SizedBox(height: 14),
+            Text(
+              _message!,
+              style: TextStyle(color: _success ? Colors.greenAccent : Colors.redAccent),
+            ),
+          ],
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: _saving ? null : _create,
+            child: _saving
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Create account'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _field(
+    TextEditingController controller,
+    String label, {
+    TextInputType? keyboardType,
+    bool obscure = false,
+    String? Function(String?)? validator,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      obscureText: obscure,
+      validator: validator,
+      decoration: InputDecoration(labelText: label),
+    ),
+  );
+}

@@ -1,0 +1,441 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:opsdesk/core/routes/app_routes.dart';
+import 'package:opsdesk/core/theme/app_theme.dart';
+import 'package:opsdesk/features/auth/models/auth_session.dart';
+import 'package:opsdesk/features/dashboard/models/employee_location.dart';
+import 'package:opsdesk/features/dashboard/models/offline_place.dart';
+import 'package:opsdesk/features/dashboard/screens/attendance_oversight_screen.dart';
+import 'package:opsdesk/features/dashboard/screens/gm_admin_dashboard_screen.dart';
+import 'package:opsdesk/features/dashboard/screens/leave_governance_screen.dart';
+import 'package:opsdesk/features/dashboard/screens/staff_attendance_screen.dart';
+import 'package:opsdesk/features/dashboard/services/attendance_preview_data.dart';
+import 'package:opsdesk/features/dashboard/services/leave_approval_preview_data.dart';
+import 'package:opsdesk/features/dashboard/services/location_service.dart';
+import 'package:opsdesk/features/dashboard/services/offline_place_lookup_service.dart';
+
+AuthSession _session(UserRole role, String id) => AuthSession(
+  user: AuthUser(
+    id: id,
+    email: '$id@example.test',
+    displayName: id,
+    role: role,
+  ),
+);
+
+class _FakeLocationService implements LocationService {
+  _FakeLocationService({
+    required this.locations,
+    this.permission = LocationPermissionState.granted,
+    this.requestedPermission = LocationPermissionState.granted,
+  });
+
+  final List<EmployeeLocation> locations;
+  final LocationPermissionState permission;
+  final LocationPermissionState requestedPermission;
+  int locationReads = 0;
+
+  @override
+  Future<LocationPermissionState> checkPermission() async => permission;
+
+  @override
+  Future<LocationPermissionState> requestPermission() async =>
+      requestedPermission;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<EmployeeLocation> getCurrentLocation() async =>
+      locations[locationReads++];
+
+  @override
+  Future<bool> openAppSettings() async => true;
+
+  @override
+  Future<bool> openLocationSettings() async => true;
+}
+
+class _FakePlaceLookupService implements PlaceLookupService {
+  @override
+  Future<PlaceLookupResult> lookup(EmployeeLocation location) async =>
+      const PlaceLookupResult(cityName: 'Test City');
+}
+
+void main() {
+  testWidgets('staff check-in and check-out capture distinct GPS fixes', (
+    tester,
+  ) async {
+    const userId = 'attendance-gps-test-user';
+    final now = DateTime.now();
+    final service = _FakeLocationService(
+      locations: [
+        EmployeeLocation(
+          latitude: 33.1,
+          longitude: 73.1,
+          accuracyMeters: 5,
+          capturedAt: now,
+        ),
+        EmployeeLocation(
+          latitude: 33.2,
+          longitude: 73.2,
+          accuracyMeters: 7,
+          capturedAt: now.add(const Duration(hours: 8)),
+        ),
+      ],
+    );
+    final data = AttendancePreviewData.instance;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: StaffAttendanceScreen(
+          session: _session(UserRole.gmAdministrator, userId),
+          locationService: service,
+          placeLookupService: _FakePlaceLookupService(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Check In'));
+    await tester.pumpAndSettle();
+    expect(service.locationReads, 1);
+    await tester.tap(find.text('Check Out'));
+    await tester.pumpAndSettle();
+
+    final record = data.records.singleWhere((item) => item.userId == userId);
+    expect(service.locationReads, 2);
+    expect(record.checkInLocation?.latitude, 33.1);
+    expect(record.checkOutLocation?.latitude, 33.2);
+    expect(record.checkInLocation, isNot(same(record.checkOutLocation)));
+    expect(find.text('Check In Again'), findsOneWidget);
+
+    data.records.removeWhere((item) => item.userId == userId);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('denied staff location permission blocks attendance capture', (
+    tester,
+  ) async {
+    const userId = 'attendance-denied-test-user';
+    final service = _FakeLocationService(
+      locations: const [],
+      permission: LocationPermissionState.denied,
+      requestedPermission: LocationPermissionState.denied,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: StaffAttendanceScreen(
+          session: _session(UserRole.storeKeeper, userId),
+          locationService: service,
+          placeLookupService: _FakePlaceLookupService(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Check In'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Location permission is required for attendance check-in and check-out.',
+      ),
+      findsOneWidget,
+    );
+    expect(service.locationReads, 0);
+    expect(
+      AttendancePreviewData.instance.records.where(
+        (record) => record.userId == userId,
+      ),
+      isEmpty,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('GM dashboard opens own staff attendance', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        routes: {
+          AppRoutes.staffAttendance: (context) => StaffAttendanceScreen(
+            session: ModalRoute.of(context)!.settings.arguments! as AuthSession,
+          ),
+        },
+        home: GmAdminDashboardScreen(
+          session: _session(UserRole.gmAdministrator, 'gm-navigation-test'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('My Staff Attendance'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StaffAttendanceScreen), findsOneWidget);
+    expect(find.text('Today\'s Attendance'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('rejecting leave requires a reason and updates the preview', (
+    tester,
+  ) async {
+    final request = LeaveRequestPreview(
+      id: 'leave-reject-form-test',
+      employeeId: 'leave-form-employee',
+      employeeName: 'Leave Form Test',
+      role: UserRole.employee,
+      category: 'EOL',
+      fromDate: DateTime.now().add(const Duration(days: 3)),
+      toDate: DateTime.now().add(const Duration(days: 4)),
+      isSample: true,
+    );
+    final data = LeaveApprovalPreviewData.instance;
+    data.requests.insert(0, request);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: LeaveGovernanceScreen(
+          session: _session(UserRole.gmAdministrator, 'gm-leave-form-test'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final requestCard = find.ancestor(
+      of: find.text('Leave Form Test'),
+      matching: find.byType(Card),
+    );
+    final rejectButton = find.descendant(
+      of: requestCard,
+      matching: find.widgetWithText(OutlinedButton, 'Reject'),
+    );
+    await tester.ensureVisible(rejectButton);
+    await tester.tap(rejectButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a rejection reason.'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Not enough coverage');
+    await tester.tap(find.widgetWithText(FilledButton, 'Reject'));
+    await tester.pumpAndSettle();
+    expect(request.status, LeaveApprovalStatus.rejected);
+    expect(request.decisionReason, 'Not enough coverage');
+
+    data.requests.removeWhere((item) => item.id == request.id);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('attendance corrections require reason and are audited', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final record = AttendancePreviewRecord(
+      id: 'attendance-correction-test',
+      userId: 'another-gm-user',
+      name: 'Correction Test Staff',
+      role: UserRole.gmAdministrator,
+      date: DateTime(now.year, now.month, now.day),
+      checkInAt: now.subtract(const Duration(hours: 8)),
+      checkInLocation: null,
+      checkInAddress: null,
+      isSample: true,
+    );
+    final data = AttendancePreviewData.instance;
+    data.records.add(record);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: AttendanceOversightScreen(
+          session: _session(UserRole.gmAdministrator, 'gm-correction-test'),
+          initialSection: AttendanceOversightSection.missingCheckOuts,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<UserRole?>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GM Admin').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Correct attendance'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save Correction'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a correction reason.'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextFormField),
+      'Manager-confirmed site departure',
+    );
+    await tester.tap(find.text('Save Correction'));
+    await tester.pumpAndSettle();
+    expect(data.corrections.first.reason, 'Manager-confirmed site departure');
+    expect(record.checkOutAt, isNotNull);
+
+    data.records.removeWhere((item) => item.id == record.id);
+    data.corrections.removeWhere((item) => item.recordId == record.id);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('only authorized roles can make leave decisions and first is final', () {
+    final data = LeaveApprovalPreviewData.instance;
+    final employeeRequest = LeaveRequestPreview(
+      id: 'leave-first-decision-test',
+      employeeId: 'test-employee',
+      employeeName: 'Test Employee',
+      role: UserRole.employee,
+      category: 'CL',
+      fromDate: DateTime(2026, 12, 8),
+      toDate: DateTime(2026, 12, 8),
+      isSample: true,
+    );
+    final gmRequest = LeaveRequestPreview(
+      id: 'leave-gm-test',
+      employeeId: 'test-gm',
+      employeeName: 'Test GM',
+      role: UserRole.gmAdministrator,
+      category: 'SL',
+      fromDate: DateTime(2026, 12, 8),
+      toDate: DateTime(2026, 12, 8),
+      isSample: true,
+    );
+    final rejectionRequest = LeaveRequestPreview(
+      id: 'leave-reason-required-test',
+      employeeId: 'test-employee-2',
+      employeeName: 'Another Test Employee',
+      role: UserRole.employee,
+      category: 'SL',
+      fromDate: DateTime(2026, 12, 9),
+      toDate: DateTime(2026, 12, 9),
+      isSample: true,
+    );
+    data.requests.addAll([employeeRequest, gmRequest, rejectionRequest]);
+
+    expect(
+      data.decide(
+        requestId: employeeRequest.id,
+        actor: _session(UserRole.gmAdministrator, 'test-gm').user,
+        approve: true,
+      ),
+      isTrue,
+    );
+    expect(
+      data.decide(
+        requestId: employeeRequest.id,
+        actor: _session(UserRole.ceoSuperAdmin, 'test-ceo').user,
+        approve: false,
+        reason: 'Too late',
+      ),
+      isFalse,
+    );
+    expect(
+      data.decide(
+        requestId: gmRequest.id,
+        actor: _session(UserRole.gmAdministrator, 'test-gm').user,
+        approve: true,
+      ),
+      isFalse,
+    );
+    expect(
+      data.decide(
+        requestId: gmRequest.id,
+        actor: _session(UserRole.ceoSuperAdmin, 'test-ceo').user,
+        approve: false,
+        reason: 'Coverage required',
+      ),
+      isTrue,
+    );
+    expect(
+      () => data.decide(
+        requestId: rejectionRequest.id,
+        actor: _session(UserRole.ceoSuperAdmin, 'test-ceo').user,
+        approve: false,
+      ),
+      throwsArgumentError,
+    );
+    data.requests.removeWhere(
+      (request) =>
+          request.id == employeeRequest.id ||
+          request.id == gmRequest.id ||
+          request.id == rejectionRequest.id,
+    );
+  });
+
+  testWidgets('GM cannot see GM leave while CEO can review it', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: LeaveGovernanceScreen(
+          session: _session(UserRole.gmAdministrator, 'gm-approver'),
+          scope: LeaveGovernanceScope.staff,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Demo GM Admin'), findsNothing);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: LeaveGovernanceScreen(
+          session: _session(UserRole.ceoSuperAdmin, 'ceo-approver'),
+          scope: LeaveGovernanceScope.staff,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Demo GM Admin'), findsOneWidget);
+    expect(find.textContaining('From 10:30 AM to 12:00 PM'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('attendance oversight is role guarded and shows preview banner', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: AttendanceOversightScreen(
+          session: _session(UserRole.employee, 'ordinary-employee'),
+        ),
+      ),
+    );
+    expect(
+      find.text('Attendance oversight access is required.'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: AttendanceOversightScreen(
+          session: _session(UserRole.ceoSuperAdmin, 'test-ceo'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Preview data only · actual employee records'),
+      findsOneWidget,
+    );
+    expect(find.text('Employees'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Calendar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Attendance Calendar'), findsOneWidget);
+    expect(find.text('M'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('staff attendance route rejects employee sessions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        initialRoute: AppRoutes.staffAttendance,
+        routes: AppRoutes.routes,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(StaffAttendanceScreen), findsNothing);
+  });
+}
