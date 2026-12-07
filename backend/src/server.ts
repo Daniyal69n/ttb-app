@@ -2,18 +2,25 @@ import { createApp } from "./app.js";
 import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { AttendanceDay, AttendanceSession, LeaveApplication } from "./models/core.js";
+import { generateAutomaticLwp } from "./services/automaticLwp.js";
 
 async function start() {
   await connectDatabase();
   const app = createApp();
 
+  let lastProcessedDate = "";
   setInterval(async () => {
     try {
       const now = new Date();
       const pakistanHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", hourCycle: "h23" }).format(now));
-      if (pakistanHour !== 18) return;
       const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-      const openSessions = await AttendanceSession.find({ checkOutAt: { $exists: false } }).populate("user");
+      if (pakistanHour < 18 || lastProcessedDate === date) return;
+      const dayStart = new Date(`${date}T00:00:00+05:00`);
+      const nextDay = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+      const openSessions = await AttendanceSession.find({
+        checkOutAt: { $exists: false },
+        checkInAt: { $gte: dayStart, $lt: nextDay },
+      }).select("user _id");
       for (const session of openSessions) {
         await AttendanceDay.findOneAndUpdate(
           { user: session.user, date },
@@ -21,6 +28,8 @@ async function start() {
           { upsert: true },
         );
       }
+      await generateAutomaticLwp(date);
+      lastProcessedDate = date;
     } catch (error) {
       console.error("Attendance scheduled task failed", error);
     }

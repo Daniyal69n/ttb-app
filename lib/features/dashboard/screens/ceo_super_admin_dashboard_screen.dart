@@ -8,6 +8,7 @@ import '../../auth/models/auth_session.dart';
 import 'attendance_oversight_screen.dart';
 import 'leave_governance_screen.dart';
 import 'ceo_account_management_screen.dart';
+import '../../payroll/screens/ceo_payroll_screen.dart';
 
 class CeoSuperAdminDashboardScreen extends StatelessWidget {
   const CeoSuperAdminDashboardScreen({super.key, required this.session});
@@ -117,6 +118,17 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => AttendanceOversightScreen(session: session),
+              ),
+            ),
+          ),
+          _CeoModuleCard(
+            icon: Icons.payments_outlined,
+            title: 'Salary & Payroll',
+            subtitle: 'Manage salary history, payroll approvals, and reports',
+            detail: 'Open salary and payroll management.',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => CeoPayrollScreen(session: session),
               ),
             ),
           ),

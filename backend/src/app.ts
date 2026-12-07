@@ -7,6 +7,7 @@ import swaggerUi from "swagger-ui-express";
 import { env } from "./config/env.js";
 import { authRoutes } from "./routes/authRoutes.js";
 import { operationsRoutes } from "./routes/operationsRoutes.js";
+import { payrollRoutes } from "./routes/payrollRoutes.js";
 import { fail, ok } from "./utils/http.js";
 
 export function createApp() {
@@ -33,11 +34,46 @@ export function createApp() {
       "/attendance/check-out": { post: { summary: "Check out with GPS", security: [{ bearerAuth: [] }] } },
       "/leave": { get: { summary: "List leave applications" }, post: { summary: "Create leave application" } },
       "/inventory": { get: { summary: "List inventory" }, post: { summary: "Create inventory item" } },
+      "/payroll/employees": {
+        get: { summary: "List employee salaries for CEO payroll management", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/employees/{employeeId}/salary-history": {
+        get: { summary: "List an employee's salary history", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/salaries": {
+        post: { summary: "Create a dated salary history record", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll": {
+        get: { summary: "Get payroll records for a month", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/calculate": {
+        post: { summary: "Calculate and persist monthly payroll", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/attendance/half-day": {
+        post: { summary: "Authorize a verified employee half-day for payroll", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/{payrollId}/approve": {
+        post: { summary: "Approve a pending payroll record", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/{payrollId}/adjustments": {
+        post: { summary: "Record an audited adjustment on approved payroll", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/{payrollId}/slip": {
+        post: { summary: "Upload an approved salary slip to Cloudinary", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/annual": {
+        get: { summary: "Get the annual attendance and payroll report", security: [{ bearerAuth: [] }] },
+      },
+      "/payroll/holidays": {
+        get: { summary: "Get the categorized company holiday calendar", security: [{ bearerAuth: [] }] },
+        post: { summary: "Update company and gazetted holiday dates", security: [{ bearerAuth: [] }] },
+      },
     },
     components: { securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" } } },
   }));
 
   app.use("/api/auth", authRoutes);
+  app.use("/api/payroll", payrollRoutes);
   app.use("/api", operationsRoutes);
   app.use((_req, res) => fail(res, 404, "Route not found", "NOT_FOUND"));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
