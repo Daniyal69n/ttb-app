@@ -2,16 +2,19 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
+import { randomBytes, randomUUID } from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
-import { AccountApproval, AuditLog, Notification, RegisteredDevice, DeviceBindingRequest, Roles, User } from "../models/core.js";
+import { AccountApproval, AuditLog, DeviceChallenge, Notification, RegisteredDevice, DeviceBindingRequest, Roles, User } from "../models/core.js";
 import { accessToken, hashPassword, isCurrentAuthVersion, refreshToken, verifyPassword } from "../services/authService.js";
+import { parseAndroidDevicePublicKey, verifyAndroidDeviceProof } from "../services/deviceProof.js";
 import { fail, ok } from "../utils/http.js";
 
 export const authRoutes = Router();
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
+const deviceChallengeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const registrationLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const bootstrapLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, standardHeaders: true, legacyHeaders: false });
 
@@ -68,9 +71,11 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
   const parsed = z.object({
     identifier: z.string().min(3),
     password: z.string().min(1),
-    publicKey: z.string().optional(),
-    deviceModel: z.string().optional(),
-    platform: z.enum(["android", "ios", "web"]).optional(),
+    publicKey: z.string().min(80).max(1024),
+    challengeId: z.string().uuid(),
+    signature: z.string().min(80).max(256),
+    deviceModel: z.string().min(1).max(200),
+    platform: z.literal("android"),
   }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid login request", "VALIDATION_ERROR");
   const identifier = parsed.data.identifier.trim().toLowerCase();
@@ -78,15 +83,40 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
   if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) return fail(res, 401, "Invalid credentials", "INVALID_CREDENTIALS");
   if (user.status !== "Approved") return fail(res, 403, "Account approval is pending or inactive", "ACCOUNT_INACTIVE");
 
+  const challenge = await DeviceChallenge.findOneAndDelete({
+    _id: parsed.data.challengeId,
+    publicKey: parsed.data.publicKey,
+    expiresAt: { $gt: new Date() },
+  });
+  if (
+    !challenge ||
+    !verifyAndroidDeviceProof(
+      parsed.data.publicKey,
+      challenge.challenge,
+      parsed.data.signature,
+    )
+  ) {
+    return fail(res, 401, "Secure device verification failed", "DEVICE_PROOF_INVALID");
+  }
+
   let activeDevice = await RegisteredDevice.findOne({
     user: user._id,
     status: "Active",
     publicKey: parsed.data.publicKey,
   });
   if (!activeDevice) {
-    if (!parsed.data.publicKey || !parsed.data.deviceModel) return ok(res, { deviceEnrollmentRequired: true, userId: user._id }, 403);
     const alreadyRequested = await RegisteredDevice.findOne({ user: user._id, publicKey: parsed.data.publicKey });
-    if (user.role === "CEO Super Admin" && !(await RegisteredDevice.exists({ user: user._id }))) {
+    const registeredKeys = user.role === "CEO Super Admin"
+      ? await RegisteredDevice.find({ user: user._id }, "publicKey").lean()
+      : [];
+    const hasEverRegisteredSecureKey = registeredKeys.some((device) =>
+      parseAndroidDevicePublicKey(device.publicKey) !== null
+    );
+    if (user.role === "CEO Super Admin" && !hasEverRegisteredSecureKey) {
+      await RegisteredDevice.updateMany(
+        { user: user._id, status: "Active" },
+        { $set: { status: "Revoked", revokedAt: new Date() } },
+      );
       activeDevice = await RegisteredDevice.create({
         user: user._id,
         publicKey: parsed.data.publicKey,
@@ -96,20 +126,30 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
         approvedBy: user._id,
       });
       await User.collection.updateOne({ _id: user._id }, { $unset: { bootstrapDeviceTokenHash: "" } });
-      await AuditLog.create({ user: user._id, role: user.role, action: "CEO_INITIAL_DEVICE_ENROLLED", targetRecord: activeDevice._id.toString(), newValue: { status: "Active" } });
+      await AuditLog.create({
+        user: user._id,
+        role: user.role,
+        action: registeredKeys.length === 0 ? "CEO_INITIAL_DEVICE_ENROLLED" : "CEO_LEGACY_DEVICE_KEY_MIGRATED",
+        targetRecord: activeDevice._id.toString(),
+        previousValue: { legacyDevicesRevoked: registeredKeys.length },
+        newValue: { status: "Active", platform: "android", keyType: "P-256" },
+      });
     } else {
+      if (alreadyRequested?.status === "Rejected" || alreadyRequested?.status === "Revoked") {
+        return fail(res, 403, "This device is not approved. Request approval from an administrator.", "DEVICE_NOT_APPROVED");
+      }
       if (!alreadyRequested) {
         const device = await RegisteredDevice.create({
           user: user._id,
           publicKey: parsed.data.publicKey,
           deviceModel: parsed.data.deviceModel,
-          platform: parsed.data.platform || "android",
+          platform: "android",
           status: "Pending",
         });
         await DeviceBindingRequest.create({ user: user._id, device: device._id, type: "Initial", status: "Pending" });
         return ok(res, { deviceEnrollmentRequired: true, requestId: device._id, status: "Pending" }, 202);
       }
-      return ok(res, { deviceEnrollmentRequired: true, requestId: alreadyRequested._id, status: alreadyRequested.status }, alreadyRequested.status === "Active" ? 200 : 202);
+      return ok(res, { deviceEnrollmentRequired: true, requestId: alreadyRequested._id, status: alreadyRequested.status }, 202);
     }
   }
   const authVersion = user.authVersion ?? 0;
@@ -118,7 +158,38 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
   user.refreshTokenHash = await bcrypt.hash(refresh, 12);
   user.lastLoginAt = new Date();
   await user.save();
-  return ok(res, { accessToken: access, refreshToken: refresh, user: { id: user._id, name: user.fullName, role: user.role, status: user.status } });
+  return ok(res, {
+    accessToken: access,
+    refreshToken: refresh,
+    user: {
+      id: user._id,
+      employeeId: user.employeeId,
+      name: user.fullName,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      status: user.status,
+      profile: user.profile,
+    },
+  });
+});
+
+authRoutes.post("/device/challenge", deviceChallengeLimiter, async (req, res) => {
+  const parsed = z.object({
+    publicKey: z.string().min(80).max(1024),
+  }).safeParse(req.body);
+  if (!parsed.success || !parseAndroidDevicePublicKey(parsed.data.publicKey)) {
+    return fail(res, 400, "A valid Android Keystore public key is required", "VALIDATION_ERROR");
+  }
+  const challengeId = randomUUID();
+  const challenge = randomBytes(32).toString("hex");
+  await DeviceChallenge.create({
+    _id: challengeId,
+    publicKey: parsed.data.publicKey,
+    challenge,
+    expiresAt: new Date(Date.now() + 2 * 60 * 1000),
+  });
+  return ok(res, { challengeId, challenge });
 });
 
 authRoutes.post("/users/admins", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {

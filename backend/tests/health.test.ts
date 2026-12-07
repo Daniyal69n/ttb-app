@@ -26,6 +26,15 @@ describe("TTB OpsDesk API", () => {
     expect(response.body.success).toBe(false);
   });
 
+  it("mounts the Android device challenge route under auth", async () => {
+    const response = await request(createApp())
+      .post("/api/auth/device/challenge")
+      .send({});
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
   it("does not allow public administrator provisioning", async () => {
     const response = await request(createApp())
       .post("/api/auth/users/admins")

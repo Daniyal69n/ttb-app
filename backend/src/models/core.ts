@@ -11,6 +11,15 @@ const userSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
   phone: { type: String, required: true, unique: true, trim: true },
   cnic: { type: String, required: true, unique: true, trim: true },
+  profile: {
+    department: String,
+    jobTitle: String,
+    supervisorName: String,
+    dateOfBirth: String,
+    address: String,
+    emergencyContactName: String,
+    emergencyContactPhone: String,
+  },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: Roles, required: true, index: true },
   status: { type: String, enum: ["Pending", "Approved", "Rejected", "Inactive"], default: "Pending", index: true },
@@ -44,6 +53,13 @@ const registeredDeviceSchema = new Schema({
 registeredDeviceSchema.index({ user: 1, status: 1 });
 registeredDeviceSchema.index({ user: 1, publicKey: 1 }, { unique: true });
 export const RegisteredDevice = mongoose.models.RegisteredDevice || mongoose.model("RegisteredDevice", registeredDeviceSchema);
+
+export const DeviceChallenge = mongoose.models.DeviceChallenge || mongoose.model("DeviceChallenge", new Schema({
+  _id: { type: String, required: true },
+  publicKey: { type: String, required: true },
+  challenge: { type: String, required: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
+}, { versionKey: false }));
 
 export const DeviceBindingRequest = mongoose.models.DeviceBindingRequest || mongoose.model("DeviceBindingRequest", new Schema({
   user: ref("User"),
