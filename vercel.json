@@ -1,0 +1,5 @@
+{
+  "installCommand": "flutter pub get",
+  "buildCommand": "flutter build web --release --base-href=/ --dart-define=API_BASE_URL=https://passionate-delight-production-51f35a6d.up.railway.app",
+  "outputDirectory": "build/web"
+}
