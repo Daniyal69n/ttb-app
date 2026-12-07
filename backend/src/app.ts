@@ -7,6 +7,7 @@ import swaggerUi from "swagger-ui-express";
 import { env } from "./config/env.js";
 import { authRoutes } from "./routes/authRoutes.js";
 import { operationsRoutes } from "./routes/operationsRoutes.js";
+import { dailyReportRoutes } from "./routes/dailyReportRoutes.js";
 import { payrollRoutes } from "./routes/payrollRoutes.js";
 import { fail, ok } from "./utils/http.js";
 
@@ -32,8 +33,25 @@ export function createApp() {
       "/auth/users/admins": { post: { summary: "CEO-only creation of an operations administrator", security: [{ bearerAuth: [] }], responses: { 201: { description: "Admin created" } } } },
       "/attendance/check-in": { post: { summary: "Check in with GPS", security: [{ bearerAuth: [] }] } },
       "/attendance/check-out": { post: { summary: "Check out with GPS", security: [{ bearerAuth: [] }] } },
+      "/dashboard/employee": { get: { summary: "Get the authenticated employee's dashboard data", security: [{ bearerAuth: [] }] } },
       "/leave": { get: { summary: "List leave applications" }, post: { summary: "Create leave application" } },
       "/inventory": { get: { summary: "List inventory" }, post: { summary: "Create inventory item" } },
+      "/daily-reports": {
+        get: { summary: "List reports visible to the authenticated user", security: [{ bearerAuth: [] }] },
+        post: { summary: "Submit a daily work report", security: [{ bearerAuth: [] }] },
+      },
+      "/daily-reports/{id}": {
+        patch: { summary: "Edit an eligible report or apply an approved correction", security: [{ bearerAuth: [] }] },
+      },
+      "/daily-reports/{id}/decision": {
+        post: { summary: "Approve/reject a report or record a CEO override", security: [{ bearerAuth: [] }] },
+      },
+      "/daily-reports/{id}/attachments": {
+        post: { summary: "Upload report images or PDF attachments", security: [{ bearerAuth: [] }] },
+      },
+      "/daily-reports/{id}/correction-requests": {
+        post: { summary: "Request changes to an approved report", security: [{ bearerAuth: [] }] },
+      },
       "/payroll/employees": {
         get: { summary: "List employee salaries for CEO payroll management", security: [{ bearerAuth: [] }] },
       },
@@ -73,6 +91,7 @@ export function createApp() {
   }));
 
   app.use("/api/auth", authRoutes);
+  app.use("/api/daily-reports", dailyReportRoutes);
   app.use("/api/payroll", payrollRoutes);
   app.use("/api", operationsRoutes);
   app.use((_req, res) => fail(res, 404, "Route not found", "NOT_FOUND"));

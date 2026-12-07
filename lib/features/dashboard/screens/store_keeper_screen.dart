@@ -1,0 +1,820 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/constants/app_colors.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/routes/app_routes.dart';
+import '../../auth/models/auth_session.dart';
+import '../../auth/services/api_auth_service.dart';
+import '../services/api_store_service.dart';
+
+class StoreKeeperScreen extends StatefulWidget {
+  const StoreKeeperScreen({
+    super.key,
+    required this.session,
+    this.storeService = const ApiStoreService(),
+  });
+
+  final AuthSession session;
+  final ApiStoreService storeService;
+
+  @override
+  State<StoreKeeperScreen> createState() => _StoreKeeperScreenState();
+}
+
+class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
+  final _issueFormKey = GlobalKey<FormState>();
+  final _quantityController = TextEditingController();
+  final _purposeController = TextEditingController();
+  List<StoreInventoryItem> _items = const [];
+  List<StoreEmployee> _employees = const [];
+  List<StoreItemIssue> _issues = const [];
+  String? _selectedItemId;
+  String? _selectedEmployeeId;
+  String? _error;
+  int _selectedPage = 0;
+  bool _isLoading = true;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _quantityController.dispose();
+    _purposeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
+    try {
+      final items = await widget.storeService.fetchItems();
+      final employees = await widget.storeService.fetchEmployees();
+      final issues = await widget.storeService.fetchOpenIssues();
+      if (!mounted) return;
+      setState(() {
+        _items = items;
+        _employees = employees;
+        _issues = issues;
+        if (!items.any((item) => item.id == _selectedItemId)) {
+          _selectedItemId = null;
+        }
+        if (!employees.any((employee) => employee.id == _selectedEmployeeId)) {
+          _selectedEmployeeId = null;
+        }
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _runAction(
+    Future<void> Function() action, {
+    required String successMessage,
+  }) async {
+    if (_isSaving) return;
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(successMessage)));
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _showCreateItemDialog() async {
+    final values = await showDialog<_NewInventoryItem>(
+      context: context,
+      builder: (_) => const _CreateInventoryItemDialog(),
+    );
+    if (values == null || !mounted) return;
+    await _runAction(
+      () => widget.storeService.createItem(
+        name: values.name,
+        description: values.description,
+        openingStock: values.openingStock,
+      ),
+      successMessage: 'Inventory item saved.',
+    );
+  }
+
+  Future<void> _showStockInDialog(StoreInventoryItem item) async {
+    final details = await showDialog<_StockInDetails>(
+      context: context,
+      builder: (_) => _StockInDialog(itemName: item.name),
+    );
+    if (details == null || !mounted) return;
+    await _runAction(
+      () => widget.storeService.recordStockIn(
+        itemId: item.id,
+        quantity: details.quantity,
+        notes: details.notes,
+      ),
+      successMessage: 'Stock entry recorded.',
+    );
+  }
+
+  Future<void> _issueItem() async {
+    if (_isSaving || !_issueFormKey.currentState!.validate()) return;
+    final itemId = _selectedItemId;
+    final employeeId = _selectedEmployeeId;
+    if (itemId == null || employeeId == null) return;
+    final quantity = int.parse(_quantityController.text.trim());
+    final purpose = _purposeController.text.trim();
+    await _runAction(
+      () => widget.storeService.issueItem(
+        itemId: itemId,
+        employeeId: employeeId,
+        quantity: quantity,
+        purpose: purpose,
+      ),
+      successMessage: 'Item issue recorded.',
+    );
+    if (mounted && _error == null) {
+      _quantityController.clear();
+      _purposeController.clear();
+    }
+  }
+
+  Future<void> _showReturnDialog(StoreItemIssue issue) async {
+    final result = await showDialog<_ReturnDetails>(
+      context: context,
+      builder: (_) => _ReturnItemDialog(issue: issue),
+    );
+    if (result == null || !mounted) return;
+    await _runAction(
+      () => widget.storeService.receiveReturn(
+        issueId: issue.id,
+        quantity: result.quantity,
+        condition: result.condition,
+        notes: result.notes,
+      ),
+      successMessage: 'Item return recorded.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.black,
+    appBar: AppBar(
+      title: Text(switch (_selectedPage) {
+        0 => 'Store Inventory',
+        1 => 'Issue Items',
+        _ => 'Item Returns',
+      }),
+      backgroundColor: AppColors.darkSurface,
+      actions: [
+        IconButton(
+          tooltip: 'My Leave',
+          onPressed: () => Navigator.of(
+            context,
+          ).pushNamed(AppRoutes.leaveManagement, arguments: widget.session),
+          icon: const Icon(Icons.beach_access_outlined),
+        ),
+        IconButton(
+          tooltip: 'Daily work reports',
+          onPressed: () => Navigator.of(
+            context,
+          ).pushNamed(AppRoutes.dailyWorkReports, arguments: widget.session),
+          icon: const Icon(Icons.assignment_outlined),
+        ),
+        IconButton(
+          tooltip: 'Refresh',
+          onPressed: _isLoading ? null : _load,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+        IconButton(
+          tooltip: 'Sign out',
+          onPressed: _signOut,
+          icon: const Icon(Icons.logout_rounded),
+        ),
+      ],
+    ),
+    body: Column(
+      children: [
+        if (_error != null) _ErrorBanner(message: _error!, onRetry: _load),
+        if (_isLoading && _items.isEmpty && _issues.isEmpty)
+          const Expanded(child: Center(child: CircularProgressIndicator()))
+        else
+          Expanded(
+            child: IndexedStack(
+              index: _selectedPage,
+              children: [_inventoryPage(), _issuePage(), _returnsPage()],
+            ),
+          ),
+      ],
+    ),
+    floatingActionButton: _selectedPage == 0
+        ? FloatingActionButton.extended(
+            onPressed: _isSaving ? null : _showCreateItemDialog,
+            icon: const Icon(Icons.add),
+            label: const Text('Add item'),
+          )
+        : null,
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: _selectedPage,
+      onDestinationSelected: (index) {
+        setState(() => _selectedPage = index);
+      },
+      backgroundColor: AppColors.darkSurface,
+      indicatorColor: AppColors.primaryPurple.withValues(alpha: 0.22),
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.inventory_2_outlined),
+          selectedIcon: Icon(Icons.inventory_2_rounded),
+          label: 'Inventory',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.outbox_outlined),
+          selectedIcon: Icon(Icons.outbox_rounded),
+          label: 'Issue',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.assignment_return_outlined),
+          selectedIcon: Icon(Icons.assignment_return_rounded),
+          label: 'Returns',
+        ),
+      ],
+    ),
+  );
+
+  Widget _inventoryPage() => RefreshIndicator(
+    onRefresh: _load,
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        _PageIntro(
+          title: 'Live inventory',
+          subtitle: 'Stock levels are loaded from the server.',
+        ),
+        if (_items.isEmpty)
+          const _EmptyState(
+            icon: Icons.inventory_2_outlined,
+            message: 'No inventory items yet. Add the first item to begin.',
+          )
+        else
+          ..._items.map(
+            (item) => Card(
+              color: AppColors.darkSurface,
+              child: ListTile(
+                leading: const CircleAvatar(
+                  child: Icon(Icons.inventory_2_outlined),
+                ),
+                title: Text(item.name),
+                subtitle: Text(
+                  [
+                    if (item.description.isNotEmpty) item.description,
+                    'Damaged: ${item.damagedStock}  •  Lost: ${item.lostStock}',
+                  ].join('\n'),
+                ),
+                isThreeLine: item.description.isNotEmpty,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${item.usableStock}',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const Text('usable'),
+                      ],
+                    ),
+                    IconButton(
+                      tooltip: 'Record stock in',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _isSaving
+                          ? null
+                          : () => _showStockInDialog(item),
+                      icon: const Icon(Icons.add_circle_outline_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _issuePage() => RefreshIndicator(
+    onRefresh: _load,
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        _PageIntro(
+          title: 'Issue stock to an employee',
+          subtitle: 'Only approved employees and available stock are shown.',
+        ),
+        if (_items.isEmpty)
+          const _EmptyState(
+            icon: Icons.inventory_2_outlined,
+            message: 'Create an inventory item before issuing stock.',
+          )
+        else
+          Form(
+            key: _issueFormKey,
+            child: Column(
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: _selectedItemId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Item'),
+                  items: _items
+                      .map(
+                        (item) => DropdownMenuItem(
+                          value: item.id,
+                          child: Text(
+                            '${item.name} (${item.usableStock} available)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _selectedItemId = value),
+                  validator: (value) =>
+                      value == null ? 'Select an item.' : null,
+                ),
+                const SizedBox(height: 12),
+                if (_employees.isEmpty)
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('No approved employees are available.'),
+                  )
+                else
+                  DropdownButtonFormField<String>(
+                    initialValue: _selectedEmployeeId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Employee'),
+                    items: _employees
+                        .map(
+                          (employee) => DropdownMenuItem(
+                            value: employee.id,
+                            child: Text(
+                              employee.employeeId == null
+                                  ? employee.name
+                                  : '${employee.name} (${employee.employeeId})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) =>
+                        setState(() => _selectedEmployeeId = value),
+                    validator: (value) =>
+                        value == null ? 'Select an employee.' : null,
+                  ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _quantityController,
+                  decoration: const InputDecoration(labelText: 'Quantity'),
+                  keyboardType: TextInputType.number,
+                  validator: (value) {
+                    final parsed = int.tryParse(value?.trim() ?? '');
+                    if (parsed == null || parsed <= 0) {
+                      return 'Enter a positive whole number.';
+                    }
+                    final item = _items.where(
+                      (candidate) => candidate.id == _selectedItemId,
+                    );
+                    if (item.isNotEmpty && parsed > item.first.usableStock) {
+                      return 'Only ${item.first.usableStock} available.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _purposeController,
+                  decoration: const InputDecoration(labelText: 'Purpose'),
+                  maxLength: 500,
+                  validator: _requiredText,
+                  textCapitalization: TextCapitalization.sentences,
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _isSaving || _employees.isEmpty
+                        ? null
+                        : _issueItem,
+                    icon: const Icon(Icons.outbox_rounded),
+                    label: const Text('Record issue'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _returnsPage() => RefreshIndicator(
+    onRefresh: _load,
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        _PageIntro(
+          title: 'Outstanding issues',
+          subtitle: 'Record full or partial returns and item condition.',
+        ),
+        if (_issues.isEmpty)
+          const _EmptyState(
+            icon: Icons.assignment_return_outlined,
+            message: 'There are no items awaiting return.',
+          )
+        else
+          ..._issues.map(
+            (issue) => Card(
+              color: AppColors.darkSurface,
+              child: ListTile(
+                title: Text(issue.itemName),
+                subtitle: Text(
+                  '${issue.employeeName}\n'
+                  'Issued: ${issue.quantity}  •  Returned: '
+                  '${issue.returnedQuantity}  •  Outstanding: '
+                  '${issue.outstanding}',
+                ),
+                isThreeLine: true,
+                trailing: IconButton(
+                  tooltip: 'Record return',
+                  onPressed: _isSaving ? null : () => _showReturnDialog(issue),
+                  icon: const Icon(Icons.assignment_return_rounded),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Future<void> _signOut() async {
+    await const ApiAuthService().signOut();
+    if (mounted) {
+      Navigator.of(
+        context,
+      ).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+    }
+  }
+}
+
+class _NewInventoryItem {
+  const _NewInventoryItem({
+    required this.name,
+    required this.description,
+    required this.openingStock,
+  });
+
+  final String name;
+  final String description;
+  final int openingStock;
+}
+
+class _ReturnDetails {
+  const _ReturnDetails({
+    required this.quantity,
+    required this.condition,
+    required this.notes,
+  });
+
+  final int quantity;
+  final String condition;
+  final String notes;
+}
+
+class _StockInDetails {
+  const _StockInDetails({required this.quantity, required this.notes});
+
+  final int quantity;
+  final String notes;
+}
+
+class _CreateInventoryItemDialog extends StatefulWidget {
+  const _CreateInventoryItemDialog();
+
+  @override
+  State<_CreateInventoryItemDialog> createState() =>
+      _CreateInventoryItemDialogState();
+}
+
+class _CreateInventoryItemDialogState
+    extends State<_CreateInventoryItemDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _description = TextEditingController();
+  final _openingStock = TextEditingController(text: '0');
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    _openingStock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Add inventory item'),
+    content: Form(
+      key: _formKey,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _name,
+              decoration: const InputDecoration(labelText: 'Item name'),
+              validator: _requiredText,
+              textCapitalization: TextCapitalization.words,
+            ),
+            TextFormField(
+              controller: _description,
+              decoration: const InputDecoration(
+                labelText: 'Description (optional)',
+              ),
+              textCapitalization: TextCapitalization.sentences,
+            ),
+            TextFormField(
+              controller: _openingStock,
+              decoration: const InputDecoration(labelText: 'Opening stock'),
+              keyboardType: TextInputType.number,
+              validator: _nonNegativeInteger,
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (!_formKey.currentState!.validate()) return;
+          Navigator.pop(
+            context,
+            _NewInventoryItem(
+              name: _name.text.trim(),
+              description: _description.text.trim(),
+              openingStock: int.parse(_openingStock.text.trim()),
+            ),
+          );
+        },
+        child: const Text('Save item'),
+      ),
+    ],
+  );
+}
+
+class _StockInDialog extends StatefulWidget {
+  const _StockInDialog({required this.itemName});
+
+  final String itemName;
+
+  @override
+  State<_StockInDialog> createState() => _StockInDialogState();
+}
+
+class _StockInDialogState extends State<_StockInDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _quantity = TextEditingController();
+  final _notes = TextEditingController();
+
+  @override
+  void dispose() {
+    _quantity.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Stock in: ${widget.itemName}'),
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            controller: _quantity,
+            decoration: const InputDecoration(labelText: 'Quantity'),
+            keyboardType: TextInputType.number,
+            validator: (value) {
+              final parsed = int.tryParse(value?.trim() ?? '');
+              return parsed == null || parsed <= 0
+                  ? 'Enter a positive whole number.'
+                  : null;
+            },
+          ),
+          TextFormField(
+            controller: _notes,
+            decoration: const InputDecoration(labelText: 'Notes (optional)'),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (!_formKey.currentState!.validate()) return;
+          Navigator.pop(
+            context,
+            _StockInDetails(
+              quantity: int.parse(_quantity.text.trim()),
+              notes: _notes.text.trim(),
+            ),
+          );
+        },
+        child: const Text('Record stock in'),
+      ),
+    ],
+  );
+}
+
+class _ReturnItemDialog extends StatefulWidget {
+  const _ReturnItemDialog({required this.issue});
+
+  final StoreItemIssue issue;
+
+  @override
+  State<_ReturnItemDialog> createState() => _ReturnItemDialogState();
+}
+
+class _ReturnItemDialogState extends State<_ReturnItemDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _quantity = TextEditingController(
+    text: '${widget.issue.outstanding}',
+  );
+  final _notes = TextEditingController();
+  var _condition = 'Good';
+
+  @override
+  void dispose() {
+    _quantity.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final issue = widget.issue;
+    return AlertDialog(
+      title: Text('Return ${issue.itemName}'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Outstanding: ${issue.outstanding}'),
+            TextFormField(
+              controller: _quantity,
+              decoration: const InputDecoration(labelText: 'Quantity returned'),
+              keyboardType: TextInputType.number,
+              validator: (value) {
+                final parsed = int.tryParse(value?.trim() ?? '');
+                if (parsed == null || parsed <= 0) {
+                  return 'Enter a positive whole number.';
+                }
+                if (parsed > issue.outstanding) {
+                  return 'Cannot exceed ${issue.outstanding}.';
+                }
+                return null;
+              },
+            ),
+            DropdownButtonFormField<String>(
+              initialValue: _condition,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Condition'),
+              items: const [
+                DropdownMenuItem(value: 'Good', child: Text('Good')),
+                DropdownMenuItem(value: 'Damaged', child: Text('Damaged')),
+                DropdownMenuItem(value: 'Lost', child: Text('Lost')),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _condition = value);
+              },
+            ),
+            TextFormField(
+              controller: _notes,
+              decoration: const InputDecoration(labelText: 'Notes (optional)'),
+              maxLength: 500,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(
+              context,
+              _ReturnDetails(
+                quantity: int.parse(_quantity.text.trim()),
+                condition: _condition,
+                notes: _notes.text.trim(),
+              ),
+            );
+          },
+          child: const Text('Record return'),
+        ),
+      ],
+    );
+  }
+}
+
+String? _requiredText(String? value) =>
+    value == null || value.trim().isEmpty ? 'This field is required.' : null;
+
+String? _nonNegativeInteger(String? value) {
+  final parsed = int.tryParse(value?.trim() ?? '');
+  return parsed == null || parsed < 0
+      ? 'Enter zero or a positive whole number.'
+      : null;
+}
+
+class _PageIntro extends StatelessWidget {
+  const _PageIntro({required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
+      ],
+    ),
+  );
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.icon, required this.message});
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 12),
+    child: Column(
+      children: [
+        Icon(icon, size: 40, color: AppColors.primaryPurple),
+        const SizedBox(height: 12),
+        Text(message, textAlign: TextAlign.center),
+      ],
+    ),
+  );
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => MaterialBanner(
+    content: Text(message),
+    leading: const Icon(Icons.error_outline_rounded),
+    actions: [TextButton(onPressed: onRetry, child: const Text('Retry'))],
+  );
+}

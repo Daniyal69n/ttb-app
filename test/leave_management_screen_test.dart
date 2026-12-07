@@ -12,6 +12,11 @@ class _FakeLeaveService implements LeaveManagementService {
 
   final LeaveManagementOverview overview;
   LeaveApplicationDraft? submittedDraft;
+  Map<LeaveType, double>? savedEntitlements;
+  List<DateTime>? savedHolidays;
+  List<DateTime>? savedGazettedHolidays;
+  List<DateTime>? savedCompanyHolidays;
+  bool? savedActive;
 
   @override
   Stream<LeaveManagementOverview> watchForEmployee({
@@ -51,6 +56,21 @@ class _FakeLeaveService implements LeaveManagementService {
     required LeaveDecision decision,
     String? comment,
   }) => throw UnimplementedError();
+
+  @override
+  Future<void> savePolicy({
+    required Map<LeaveType, double> annualEntitlements,
+    required Iterable<DateTime> holidays,
+    required bool active,
+    Iterable<DateTime> gazettedHolidays = const [],
+    Iterable<DateTime>? companyHolidays,
+  }) async {
+    savedEntitlements = annualEntitlements;
+    savedHolidays = holidays.toList();
+    savedGazettedHolidays = gazettedHolidays.toList();
+    savedCompanyHolidays = companyHolidays?.toList();
+    savedActive = active;
+  }
 }
 
 AuthSession _session(UserRole role) => AuthSession(
@@ -161,7 +181,30 @@ Future<void> _pumpLeaveScreen(
 
 void main() {
   test('leave categories are exactly CL, SL, EOL, and STL', () {
-    expect(LeaveType.values.map((type) => type.code), ['CL', 'SL', 'EOL', 'STL']);
+    expect(LeaveType.values.map((type) => type.code), [
+      'CL',
+      'SL',
+      'EOL',
+      'STL',
+    ]);
+  });
+
+  testWidgets('leave screen supplies Material when used as a pushed route', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: LeaveManagementScreen(
+          session: _session(UserRole.employee),
+          service: _FakeLeaveService(_overview()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(ChoiceChip), findsNWidgets(5));
   });
 
   testWidgets('employee sees configured own balances and status filters only', (
@@ -231,7 +274,8 @@ void main() {
       );
       expect(find.text('Team Leaves'), findsOneWidget);
       expect(find.text('Leave Approvals'), findsOneWidget);
-      expect(find.text('Apply for Leave'), findsNothing);
+      expect(find.text('Apply Leave'), findsOneWidget);
+      expect(find.text('Policy'), findsNothing);
 
       await tester.tap(find.widgetWithText(ChoiceChip, 'Team Leaves'));
       await tester.pumpAndSettle();
@@ -239,6 +283,37 @@ void main() {
       expect(find.text('Team Member'), findsOneWidget);
     },
   );
+
+  testWidgets('active policy is reported accurately to the CEO', (
+    tester,
+  ) async {
+    await _pumpLeaveScreen(
+      tester,
+      session: _session(UserRole.ceoSuperAdmin),
+      service: _FakeLeaveService(_overview()),
+    );
+
+    expect(find.text('Leave policy active'), findsOneWidget);
+    expect(find.text('Leave policy not configured'), findsNothing);
+  });
+
+  testWidgets('CEO policy deep link opens the policy editor directly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: LeaveManagementScreen(
+          session: _session(UserRole.ceoSuperAdmin),
+          service: _FakeLeaveService(_overview()),
+          initialPolicyTab: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('CEO Leave Policy'), findsOneWidget);
+  });
 
   testWidgets('configured service receives confirmed valid leave draft', (
     tester,
@@ -291,6 +366,62 @@ void main() {
       find.textContaining('Application submitted · Pending'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('only CEO can configure and activate annual leave entitlements', (
+    tester,
+  ) async {
+    final service = _FakeLeaveService(
+      LeaveManagementOverview(
+        balances: const [],
+        applications: const [],
+        policy: LeavePolicy(
+          allowPastDates: true,
+          weekendsCountAsLeave: false,
+          holidaysCountAsLeave: false,
+          allowPendingCancellation: true,
+          nonWorkingWeekdays: const [DateTime.sunday],
+          annualEntitlements: const {},
+          isActive: false,
+        ),
+        canApproveLeaves: true,
+      ),
+    );
+    await _pumpLeaveScreen(
+      tester,
+      session: _session(UserRole.ceoSuperAdmin),
+      service: service,
+    );
+
+    expect(find.text('Leave policy inactive'), findsOneWidget);
+    expect(find.text('Leave Balances'), findsNothing);
+    expect(find.text('Policy'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Policy'));
+    await tester.pumpAndSettle();
+    expect(find.text('CEO Leave Policy'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField).at(0), '12');
+    await tester.enterText(find.byType(TextFormField).at(1), '10');
+    await tester.enterText(find.byType(TextFormField).at(2), '18');
+    await tester.enterText(find.byType(TextFormField).at(3), '2026-01-01');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -450));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Activate leave policy'));
+    await tester.tap(find.text('Activate leave policy'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save and activate'));
+    await tester.tap(find.text('Save and activate'));
+    await tester.pumpAndSettle();
+
+    expect(service.savedActive, isTrue);
+    expect(service.savedEntitlements, {
+      LeaveType.casual: 12,
+      LeaveType.sick: 10,
+      LeaveType.extraordinary: 18,
+    });
+    expect(service.savedHolidays, [DateTime(2026, 1, 1)]);
+    expect(service.savedCompanyHolidays, [DateTime(2026, 1, 1)]);
+    expect(service.savedGazettedHolidays, isEmpty);
   });
 
   testWidgets('STL form requests one date and exact time values', (

@@ -9,7 +9,7 @@ import { env } from "../config/env.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { AccountApproval, AuditLog, DeviceChallenge, Notification, RegisteredDevice, DeviceBindingRequest, Roles, User } from "../models/core.js";
 import { accessToken, hashPassword, isCurrentAuthVersion, refreshToken, verifyPassword } from "../services/authService.js";
-import { parseAndroidDevicePublicKey, verifyAndroidDeviceProof } from "../services/deviceProof.js";
+import { parseDevicePublicKey, verifyDeviceProof } from "../services/deviceProof.js";
 import { fail, ok } from "../utils/http.js";
 
 export const authRoutes = Router();
@@ -75,7 +75,7 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
     challengeId: z.string().uuid(),
     signature: z.string().min(80).max(256),
     deviceModel: z.string().min(1).max(200),
-    platform: z.literal("android"),
+    platform: z.enum(["android", "ios"]),
   }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid login request", "VALIDATION_ERROR");
   const identifier = parsed.data.identifier.trim().toLowerCase();
@@ -90,7 +90,8 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
   });
   if (
     !challenge ||
-    !verifyAndroidDeviceProof(
+    (challenge.platform !== undefined && challenge.platform !== parsed.data.platform) ||
+    !verifyDeviceProof(
       parsed.data.publicKey,
       challenge.challenge,
       parsed.data.signature,
@@ -104,13 +105,16 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
     status: "Active",
     publicKey: parsed.data.publicKey,
   });
+  if (activeDevice && activeDevice.platform !== parsed.data.platform) {
+    return fail(res, 403, "The registered device platform does not match.", "DEVICE_PLATFORM_MISMATCH");
+  }
   if (!activeDevice) {
     const alreadyRequested = await RegisteredDevice.findOne({ user: user._id, publicKey: parsed.data.publicKey });
     const registeredKeys = user.role === "CEO Super Admin"
       ? await RegisteredDevice.find({ user: user._id }, "publicKey").lean()
       : [];
     const hasEverRegisteredSecureKey = registeredKeys.some((device) =>
-      parseAndroidDevicePublicKey(device.publicKey) !== null
+      parseDevicePublicKey(device.publicKey) !== null
     );
     if (user.role === "CEO Super Admin" && !hasEverRegisteredSecureKey) {
       await RegisteredDevice.updateMany(
@@ -121,7 +125,7 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
         user: user._id,
         publicKey: parsed.data.publicKey,
         deviceModel: parsed.data.deviceModel,
-        platform: parsed.data.platform || "android",
+        platform: parsed.data.platform,
         status: "Active",
         approvedBy: user._id,
       });
@@ -132,21 +136,51 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
         action: registeredKeys.length === 0 ? "CEO_INITIAL_DEVICE_ENROLLED" : "CEO_LEGACY_DEVICE_KEY_MIGRATED",
         targetRecord: activeDevice._id.toString(),
         previousValue: { legacyDevicesRevoked: registeredKeys.length },
-        newValue: { status: "Active", platform: "android", keyType: "P-256" },
+        newValue: {
+          status: "Active",
+          platform: activeDevice.platform,
+          deviceModel: activeDevice.deviceModel,
+          keyType: "P-256",
+        },
       });
     } else {
+      if (alreadyRequested && alreadyRequested.platform !== parsed.data.platform) {
+        return fail(res, 403, "The registered device platform does not match.", "DEVICE_PLATFORM_MISMATCH");
+      }
       if (alreadyRequested?.status === "Rejected" || alreadyRequested?.status === "Revoked") {
         return fail(res, 403, "This device is not approved. Request approval from an administrator.", "DEVICE_NOT_APPROVED");
       }
       if (!alreadyRequested) {
+        const previousActiveDevice = await RegisteredDevice.findOne({
+          user: user._id,
+          status: "Active",
+        }).sort({ createdAt: -1 });
         const device = await RegisteredDevice.create({
           user: user._id,
           publicKey: parsed.data.publicKey,
           deviceModel: parsed.data.deviceModel,
-          platform: "android",
+          platform: parsed.data.platform,
+          status: "Pending",
+          ...(previousActiveDevice ? { replacementOf: previousActiveDevice._id } : {}),
+        });
+        const request = await DeviceBindingRequest.create({
+          user: user._id,
+          device: device._id,
+          type: previousActiveDevice ? "Replacement" : "Initial",
           status: "Pending",
         });
-        await DeviceBindingRequest.create({ user: user._id, device: device._id, type: "Initial", status: "Pending" });
+        await AuditLog.create({
+          user: user._id,
+          role: user.role,
+          action: "DEVICE_BINDING_REQUESTED",
+          targetRecord: device._id.toString(),
+          newValue: {
+            status: "Pending",
+            platform: device.platform,
+            deviceModel: device.deviceModel,
+            requestType: request.type,
+          },
+        });
         return ok(res, { deviceEnrollmentRequired: true, requestId: device._id, status: "Pending" }, 202);
       }
       return ok(res, { deviceEnrollmentRequired: true, requestId: alreadyRequested._id, status: alreadyRequested.status }, 202);
@@ -177,15 +211,17 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
 authRoutes.post("/device/challenge", deviceChallengeLimiter, async (req, res) => {
   const parsed = z.object({
     publicKey: z.string().min(80).max(1024),
+    platform: z.enum(["android", "ios"]).optional().default("android"),
   }).safeParse(req.body);
-  if (!parsed.success || !parseAndroidDevicePublicKey(parsed.data.publicKey)) {
-    return fail(res, 400, "A valid Android Keystore public key is required", "VALIDATION_ERROR");
+  if (!parsed.success || !parseDevicePublicKey(parsed.data.publicKey)) {
+    return fail(res, 400, "A valid P-256 device public key is required", "VALIDATION_ERROR");
   }
   const challengeId = randomUUID();
   const challenge = randomBytes(32).toString("hex");
   await DeviceChallenge.create({
     _id: challengeId,
     publicKey: parsed.data.publicKey,
+    platform: parsed.data.platform,
     challenge,
     expiresAt: new Date(Date.now() + 2 * 60 * 1000),
   });
@@ -393,8 +429,59 @@ authRoutes.post("/logout", requireAuth, async (req, res) => {
 });
 
 authRoutes.get("/me", requireAuth, async (req, res) => {
-  const user = await User.findById(req.auth!.userId).lean();
+  const user = await User.findById(req.auth!.userId)
+    .select("employeeId fullName email phone role profile status")
+    .lean();
   return ok(res, user);
+});
+
+authRoutes.patch("/profile", requireAuth, async (req, res) => {
+  const phoneSchema = z.string().regex(/^(\+92|0)?3\d{9}$/);
+  const parsed = z.object({
+    fullName: z.string().trim().min(2).max(100),
+    phone: phoneSchema,
+    profile: z.object({
+      dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      address: z.string().trim().max(500),
+      emergencyContactName: z.string().trim().max(100),
+      emergencyContactPhone: z.union([phoneSchema, z.literal("")]),
+    }).strict(),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "Profile details are invalid", "VALIDATION_ERROR");
+  if (parsed.data.profile.dateOfBirth) {
+    const date = new Date(`${parsed.data.profile.dateOfBirth}T00:00:00Z`);
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== parsed.data.profile.dateOfBirth) {
+      return fail(res, 400, "Date of birth is invalid", "VALIDATION_ERROR");
+    }
+  }
+  const existingPhone = await User.exists({
+    phone: parsed.data.phone,
+    _id: { $ne: req.auth!.userId },
+  });
+  if (existingPhone) return fail(res, 409, "Contact number is already in use", "CONFLICT");
+  try {
+    const updated = await User.findByIdAndUpdate(
+      req.auth!.userId,
+      {
+        $set: {
+          fullName: parsed.data.fullName,
+          phone: parsed.data.phone,
+          "profile.dateOfBirth": parsed.data.profile.dateOfBirth,
+          "profile.address": parsed.data.profile.address,
+          "profile.emergencyContactName": parsed.data.profile.emergencyContactName,
+          "profile.emergencyContactPhone": parsed.data.profile.emergencyContactPhone,
+        },
+      },
+      { new: true, runValidators: true },
+    ).select("employeeId fullName email phone role profile");
+    if (!updated) return fail(res, 404, "Account not found", "NOT_FOUND");
+    return ok(res, updated);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === 11000) {
+      return fail(res, 409, "Contact number is already in use", "CONFLICT");
+    }
+    throw error;
+  }
 });
 
 authRoutes.get("/approvals/accounts", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (req, res) => {

@@ -7,6 +7,9 @@ import '../models/employee_dashboard_data.dart';
 import '../models/employee_location.dart';
 import '../models/offline_place.dart';
 import '../services/daily_sheet_service.dart';
+import '../services/api_employee_profile_service.dart';
+import '../services/employee_profile_service.dart';
+import '../services/api_attendance_service.dart';
 import '../services/employee_dashboard_data_service.dart';
 import '../services/geolocator_location_service.dart';
 import '../services/leave_management_service.dart';
@@ -33,18 +36,22 @@ class EmployeeDashboardScreen extends StatefulWidget {
     this.placeLookupService = const OfflinePlaceLookupService(),
     this.dashboardDataService =
         const UnconfiguredEmployeeDashboardDataService(),
+    this.attendanceService = const ApiAttendanceService(),
     this.attendanceCalendarPolicy = const AttendanceCalendarPolicy(),
     this.dailySheetService = const UnconfiguredDailySheetService(),
     this.leaveManagementService = const UnconfiguredLeaveManagementService(),
+    this.profileService = const ApiEmployeeProfileService(),
   });
 
   final AuthSession session;
   final LocationService locationService;
   final PlaceLookupService placeLookupService;
   final EmployeeDashboardDataService dashboardDataService;
+  final ApiAttendanceService attendanceService;
   final AttendanceCalendarPolicy attendanceCalendarPolicy;
   final DailySheetService dailySheetService;
   final LeaveManagementService leaveManagementService;
+  final EmployeeProfileService profileService;
 
   @override
   State<EmployeeDashboardScreen> createState() =>
@@ -348,13 +355,25 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
                       place: _placeLookupResult,
                       placeLookupError: _placeLookupError,
                       isLookingUpPlace: _isLookingUpPlace,
-                      onDailyReportTap: () => _selectTab(2),
+                      onDailyReportTap: () => Navigator.of(context).pushNamed(
+                        AppRoutes.dailyWorkReports,
+                        arguments: widget.session,
+                      ),
+                      onExpenseTap: () => Navigator.of(context).pushNamed(
+                        AppRoutes.expenseManagement,
+                        arguments: widget.session,
+                      ),
+                      onNotificationTap: () => Navigator.of(context).pushNamed(
+                        AppRoutes.notifications,
+                        arguments: widget.session,
+                      ),
                     ),
                     MyAttendanceScreen(
                       session: widget.session,
                       dataService: widget.dashboardDataService,
                       locationService: widget.locationService,
                       placeLookupService: widget.placeLookupService,
+                      attendanceService: widget.attendanceService,
                       leaveManagementService: widget.leaveManagementService,
                       calendarPolicy: widget.attendanceCalendarPolicy,
                     ),
@@ -366,7 +385,10 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
                       session: widget.session,
                       service: widget.leaveManagementService,
                     ),
-                    EmployeeProfileTab(session: widget.session),
+                    EmployeeProfileTab(
+                      session: widget.session,
+                      service: widget.profileService,
+                    ),
                   ],
                 ),
         ),

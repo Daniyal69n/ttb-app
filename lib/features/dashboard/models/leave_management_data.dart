@@ -41,6 +41,8 @@ extension LeaveDayPartLabel on LeaveDayPart {
 
 enum LeaveDecision { approved, rejected }
 
+enum LeaveReviewScope { all, employees, staff }
+
 class LeaveBalance {
   const LeaveBalance({
     required this.type,
@@ -61,21 +63,35 @@ class LeavePolicy {
     required this.weekendsCountAsLeave,
     required this.holidaysCountAsLeave,
     required this.allowPendingCancellation,
+    Iterable<int>? nonWorkingWeekdays,
     Iterable<DateTime> holidays = const [],
-  }) : holidays = holidays.map(_dateOnly).toSet();
+    Iterable<DateTime> gazettedHolidays = const [],
+    Iterable<DateTime>? companyHolidays,
+    this.annualEntitlements = const {},
+    this.isActive = true,
+  }) : nonWorkingWeekdays =
+           nonWorkingWeekdays?.toSet() ??
+           (weekendsCountAsLeave
+               ? <int>{}
+               : <int>{DateTime.saturday, DateTime.sunday}),
+       holidays = {
+         ...holidays,
+         ...gazettedHolidays,
+         ...(companyHolidays ?? holidays),
+       }.map(_dateOnly).toSet(),
+       gazettedHolidays = gazettedHolidays.map(_dateOnly).toSet(),
+       companyHolidays = (companyHolidays ?? holidays).map(_dateOnly).toSet();
 
   final bool allowPastDates;
   final bool weekendsCountAsLeave;
   final bool holidaysCountAsLeave;
   final bool allowPendingCancellation;
+  final Set<int> nonWorkingWeekdays;
   final Set<DateTime> holidays;
-
-  bool isChargeableDay(DateTime date) {
-    if (holidays.contains(_dateOnly(date))) return holidaysCountAsLeave;
-    final isWeekend =
-        date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
-    return !isWeekend || weekendsCountAsLeave;
-  }
+  final Set<DateTime> gazettedHolidays;
+  final Set<DateTime> companyHolidays;
+  final Map<LeaveType, double> annualEntitlements;
+  final bool isActive;
 }
 
 class LeaveDayBreakdown {
@@ -83,7 +99,7 @@ class LeaveDayBreakdown {
 
   final DateTime date;
 
-  /// Null marks a non-working day excluded by the configured leave policy.
+  /// Null is used for time-based leave requests, not calendar-day leave.
   final LeaveDayPart? part;
 
   double get requestedDays => part?.days ?? 0;
@@ -117,6 +133,7 @@ class LeaveApplication {
     required this.submittedAt,
     required this.status,
     this.employeeName,
+    this.employeeRole,
     this.dayBreakdown = const [],
     this.approvalComment,
     this.approvalRecords = const [],
@@ -134,6 +151,7 @@ class LeaveApplication {
   final DateTime submittedAt;
   final LeaveStatus status;
   final String? employeeName;
+  final String? employeeRole;
   final List<LeaveDayBreakdown> dayBreakdown;
   final String? approvalComment;
   final List<LeaveApprovalRecord> approvalRecords;

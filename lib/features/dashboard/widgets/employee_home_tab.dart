@@ -15,6 +15,8 @@ class EmployeeHomeTab extends StatefulWidget {
     required this.location,
     required this.dataService,
     required this.onDailyReportTap,
+    required this.onExpenseTap,
+    required this.onNotificationTap,
     this.place,
     this.placeLookupError,
     this.isLookingUpPlace = false,
@@ -27,6 +29,8 @@ class EmployeeHomeTab extends StatefulWidget {
   final String? placeLookupError;
   final bool isLookingUpPlace;
   final VoidCallback onDailyReportTap;
+  final VoidCallback onExpenseTap;
+  final VoidCallback onNotificationTap;
 
   @override
   State<EmployeeHomeTab> createState() => _EmployeeHomeTabState();
@@ -181,6 +185,16 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
               ),
             ],
           ),
+        ),
+        IconButton(
+          tooltip: 'Expense claims',
+          onPressed: widget.onExpenseTap,
+          icon: const Icon(Icons.receipt_long_outlined),
+        ),
+        IconButton(
+          tooltip: 'Notifications',
+          onPressed: widget.onNotificationTap,
+          icon: const Icon(Icons.notifications_none_rounded),
         ),
       ],
     );

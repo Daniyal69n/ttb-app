@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { generateKeyPairSync } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app.js";
+import { DeviceChallenge } from "../src/models/core.js";
 import { isCurrentAuthVersion } from "../src/services/authService.js";
 
 describe("TTB OpsDesk API", () => {
@@ -26,13 +28,62 @@ describe("TTB OpsDesk API", () => {
     expect(response.body.success).toBe(false);
   });
 
-  it("mounts the Android device challenge route under auth", async () => {
+  it("mounts the device challenge route under auth", async () => {
     const response = await request(createApp())
       .post("/api/auth/device/challenge")
       .send({});
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("creates an iOS P-256 challenge using the shared public-key contract", async () => {
+    const { publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const encodedKey = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+    const createChallenge = vi.spyOn(DeviceChallenge, "create").mockImplementation(
+      async (data) => new DeviceChallenge(data),
+    );
+
+    const response = await request(createApp())
+      .post("/api/auth/device/challenge")
+      .send({ publicKey: encodedKey, platform: "ios" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.challengeId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+    expect(response.body.data.challenge).toMatch(/^[a-f0-9]{64}$/);
+    expect(createChallenge).toHaveBeenCalledWith(
+      expect.objectContaining({ publicKey: encodedKey, platform: "ios" }),
+    );
+    createChallenge.mockRestore();
+  });
+
+  it("rejects unsupported device platforms", async () => {
+    const response = await request(createApp())
+      .post("/api/auth/device/challenge")
+      .send({ publicKey: "a".repeat(90), platform: "web" });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("mounts API routes used by the active Flutter workflows", async () => {
+    const app = createApp();
+    const responses = await Promise.all([
+      request(app).get("/api/attendance/today"),
+      request(app).get("/api/leave/overview?year=2026"),
+      request(app).patch("/api/auth/profile").send({}),
+      request(app).get("/api/daily-reports"),
+      request(app).get("/api/dashboard/employee?year=2026"),
+      request(app).get("/api/expenses"),
+      request(app).get("/api/notifications"),
+    ]);
+
+    for (const response of responses) {
+      expect(response.status).toBe(401);
+      expect(response.body.error.code).toBe("UNAUTHORIZED");
+    }
   });
 
   it("does not allow public administrator provisioning", async () => {
@@ -61,6 +112,19 @@ describe("TTB OpsDesk API", () => {
     expect(listResponse.body.error.code).toBe("UNAUTHORIZED");
     expect(editResponse.status).toBe(401);
     expect(editResponse.body.error.code).toBe("UNAUTHORIZED");
+  });
+
+  it("requires authentication for daily work reports", async () => {
+    const app = createApp();
+    const listResponse = await request(app).get("/api/daily-reports");
+    const createResponse = await request(app)
+      .post("/api/daily-reports")
+      .send({ reportDate: "2026-03-01" });
+
+    expect(listResponse.status).toBe(401);
+    expect(listResponse.body.error.code).toBe("UNAUTHORIZED");
+    expect(createResponse.status).toBe(401);
+    expect(createResponse.body.error.code).toBe("UNAUTHORIZED");
   });
 
   it("rejects privileged role fields on public employee registration", async () => {

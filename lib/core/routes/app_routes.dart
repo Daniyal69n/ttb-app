@@ -11,12 +11,18 @@ import '../../features/auth/services/api_registration_service.dart';
 import '../../features/auth/services/api_security_approval_service.dart';
 import '../../features/auth/services/security_approval_service.dart';
 import '../../features/dashboard/screens/employee_dashboard_screen.dart';
+import '../../features/dashboard/screens/expense_management_screen.dart';
+import '../../features/dashboard/screens/daily_work_reports_screen.dart';
+import '../../features/dashboard/screens/notification_inbox_screen.dart';
 import '../../features/dashboard/screens/admin_tentative_sheet_screen.dart';
 import '../../features/dashboard/screens/staff_attendance_screen.dart';
 import '../../features/dashboard/screens/ceo_super_admin_dashboard_screen.dart';
 import '../../features/dashboard/screens/gm_admin_dashboard_screen.dart';
 import '../../features/dashboard/screens/leave_management_screen.dart';
-import '../../features/dashboard/screens/store_management_screen.dart';
+import '../../features/dashboard/screens/store_keeper_screen.dart';
+import '../../features/dashboard/services/api_employee_dashboard_data_service.dart';
+import '../../features/dashboard/services/api_leave_management_service.dart';
+import '../../features/dashboard/services/api_tentative_sheet_service.dart';
 import '../../features/dashboard/services/leave_management_service.dart';
 import '../../features/dashboard/services/tentative_sheet_service.dart';
 import '../../features/splash/screens/splash_screen.dart';
@@ -31,16 +37,29 @@ abstract final class AppRoutes {
   static const gmAdminDashboard = '/gm-admin-dashboard';
   static const ceoDashboard = '/ceo-dashboard';
   static const leaveManagement = '/leave-management';
+  static const expenseManagement = '/expense-management';
+  static const dailyWorkReports = '/daily-work-reports';
+  static const notifications = '/notifications';
   static const storeManagement = '/store-management';
   static const staffAttendance = '/staff-attendance';
   static const securityApprovals = '/security-approvals';
+
+  static String dashboardForRole(UserRole role) => switch (role) {
+    UserRole.employee || UserRole.manager => employeeDashboard,
+    UserRole.administrator => adminDashboard,
+    UserRole.gmAdministrator => gmAdminDashboard,
+    UserRole.ceoSuperAdmin => ceoDashboard,
+    UserRole.storeKeeper => storeManagement,
+  };
 
   static const AuthService _authService = ApiAuthService();
   static final SecurityApprovalService _securityApprovalService =
       const ApiSecurityApprovalService();
   static const _registrationService = ApiRegistrationService();
   static const TentativeSheetService _tentativeSheetService =
-      UnconfiguredTentativeSheetService();
+      ApiTentativeSheetService();
+  static const LeaveManagementService _leaveManagementService =
+      ApiLeaveManagementService();
 
   static Widget _securityGate(
     AuthSession session,
@@ -49,7 +68,7 @@ abstract final class AppRoutes {
   ) => child;
 
   static final routes = <String, WidgetBuilder>{
-    splash: (_) => const SplashScreen(),
+    splash: (_) => const SplashScreen(authService: _authService),
     login: (_) => LoginScreen(authService: _authService),
     forgotPassword: (_) => ForgotPasswordScreen(authService: _authService),
     register: (_) => RegisterScreen(registrationService: _registrationService),
@@ -65,7 +84,9 @@ abstract final class AppRoutes {
         employeeDashboard,
         EmployeeDashboardScreen(
           session: session,
+          dashboardDataService: const ApiEmployeeDashboardDataService(),
           dailySheetService: _tentativeSheetService,
+          leaveManagementService: _leaveManagementService,
         ),
       );
     },
@@ -95,7 +116,7 @@ abstract final class AppRoutes {
         gmAdminDashboard,
         GmAdminDashboardScreen(
           session: session,
-          leaveService: const UnconfiguredLeaveManagementService(),
+          leaveService: _leaveManagementService,
         ),
       );
     },
@@ -122,7 +143,7 @@ abstract final class AppRoutes {
       return _securityGate(
         session,
         storeManagement,
-        StoreManagementScreen(session: session),
+        StoreKeeperScreen(session: session),
       );
     },
     staffAttendance: (context) {
@@ -147,6 +168,8 @@ abstract final class AppRoutes {
           !{
             UserRole.employee,
             UserRole.manager,
+            UserRole.administrator,
+            UserRole.storeKeeper,
             UserRole.gmAdministrator,
             UserRole.ceoSuperAdmin,
           }.contains(session.user.role)) {
@@ -155,8 +178,41 @@ abstract final class AppRoutes {
       return _securityGate(
         session,
         leaveManagement,
-        LeaveManagementScreen(session: session, showBackButton: true),
+        LeaveManagementScreen(
+          session: session,
+          service: _leaveManagementService,
+          showBackButton: true,
+        ),
       );
+    },
+    expenseManagement: (context) {
+      final session = ModalRoute.of(context)?.settings.arguments;
+      if (session is! AuthSession ||
+          !{
+            UserRole.employee,
+            UserRole.manager,
+            UserRole.administrator,
+            UserRole.storeKeeper,
+            UserRole.gmAdministrator,
+            UserRole.ceoSuperAdmin,
+          }.contains(session.user.role)) {
+        return LoginScreen(authService: _authService);
+      }
+      return ExpenseManagementScreen(session: session);
+    },
+    dailyWorkReports: (context) {
+      final session = ModalRoute.of(context)?.settings.arguments;
+      if (session is! AuthSession) {
+        return LoginScreen(authService: _authService);
+      }
+      return DailyWorkReportsScreen(session: session);
+    },
+    notifications: (context) {
+      final session = ModalRoute.of(context)?.settings.arguments;
+      if (session is! AuthSession) {
+        return LoginScreen(authService: _authService);
+      }
+      return const NotificationInboxScreen();
     },
     securityApprovals: (context) {
       final arguments = ModalRoute.of(context)?.settings.arguments;

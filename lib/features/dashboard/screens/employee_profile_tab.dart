@@ -2,11 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../auth/models/auth_session.dart';
+import '../services/api_employee_profile_service.dart';
+import '../services/employee_profile_service.dart';
 
 class EmployeeProfileTab extends StatefulWidget {
-  const EmployeeProfileTab({super.key, required this.session});
+  const EmployeeProfileTab({
+    super.key,
+    required this.session,
+    this.service = const ApiEmployeeProfileService(),
+  });
 
   final AuthSession session;
+  final EmployeeProfileService service;
 
   @override
   State<EmployeeProfileTab> createState() => _EmployeeProfileTabState();
@@ -35,18 +42,24 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => _ProfileEditorSheet(initialProfile: _profile),
+      builder: (context) => _ProfileEditorSheet(
+        initialProfile: _profile,
+        onSave: (updated) => widget.service.saveProfile(
+          fullName: updated.fullName,
+          phoneNumber: updated.phoneNumber,
+          dateOfBirth: updated.dateOfBirth,
+          address: updated.address,
+          emergencyContactName: updated.emergencyContactName,
+          emergencyContactPhone: updated.emergencyContactPhone,
+        ),
+      ),
     );
     if (!mounted || updated == null) return;
     setState(() => _profile = updated);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Profile updated for this session. Company profile sync is not connected yet.',
-          ),
-        ),
+        const SnackBar(content: Text('Profile saved to your company account.')),
       );
   }
 
@@ -148,7 +161,7 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
                     Divider(color: AppColors.white.withValues(alpha: 0.1)),
                     _ProfileInfoRow(
                       label: 'Employee ID',
-                      value: user.id,
+                      value: user.employeeId ?? user.id,
                       icon: Icons.badge_outlined,
                     ),
                     _ProfileInfoRow(
@@ -236,7 +249,7 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
               const SizedBox(height: 12),
               Text(
                 'Employee ID, email, department and position are managed by your organization. '
-                'Personal edits apply for this app session and are not synced yet.',
+                'Name and personal contact details are saved to your account.',
                 style: TextStyle(
                   color: AppColors.white.withValues(alpha: 0.5),
                   fontSize: 11,
@@ -252,9 +265,13 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
 }
 
 class _ProfileEditorSheet extends StatefulWidget {
-  const _ProfileEditorSheet({required this.initialProfile});
+  const _ProfileEditorSheet({
+    required this.initialProfile,
+    required this.onSave,
+  });
 
   final _ProfileDraft initialProfile;
+  final Future<void> Function(_ProfileDraft profile) onSave;
 
   @override
   State<_ProfileEditorSheet> createState() => _ProfileEditorSheetState();
@@ -268,6 +285,8 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
   late final TextEditingController _emergencyNameController;
   late final TextEditingController _emergencyPhoneController;
   late DateTime? _dateOfBirth;
+  String? _error;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -311,18 +330,28 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
     }
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    Navigator.of(context).pop(
-      _ProfileDraft(
-        fullName: _nameController.text.trim(),
-        phoneNumber: _phoneController.text.trim(),
-        dateOfBirth: _dateOfBirth,
-        address: _addressController.text.trim(),
-        emergencyContactName: _emergencyNameController.text.trim(),
-        emergencyContactPhone: _emergencyPhoneController.text.trim(),
-      ),
+    final updated = _ProfileDraft(
+      fullName: _nameController.text.trim(),
+      phoneNumber: _phoneController.text.trim(),
+      dateOfBirth: _dateOfBirth,
+      address: _addressController.text.trim(),
+      emergencyContactName: _emergencyNameController.text.trim(),
+      emergencyContactPhone: _emergencyPhoneController.text.trim(),
     );
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSave(updated);
+      if (mounted) Navigator.of(context).pop(updated);
+    } on EmployeeProfileServiceException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
@@ -390,6 +419,12 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   label: 'Contact Number',
                   icon: Icons.phone_outlined,
                   keyboardType: TextInputType.phone,
+                  validator: (value) {
+                    final phone = value?.trim() ?? '';
+                    return RegExp(r'^(\+92|0)?3\d{9}$').hasMatch(phone)
+                        ? null
+                        : 'Enter a valid Pakistani mobile number.';
+                  },
                 ),
                 const SizedBox(height: 4),
                 Material(
@@ -441,11 +476,27 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   keyboardType: TextInputType.phone,
                 ),
                 const SizedBox(height: 12),
+                if (_error != null) ...[
+                  Text(
+                    _error!,
+                    style: const TextStyle(
+                      color: Color(0xFFFF7777),
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 FilledButton.icon(
                   key: const ValueKey('profile-save'),
-                  onPressed: _save,
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('Save Profile'),
+                  onPressed: _isSaving ? null : _save,
+                  icon: _isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save_outlined),
+                  label: Text(_isSaving ? 'Saving Profile' : 'Save Profile'),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.primaryPurple,
                     foregroundColor: AppColors.white,

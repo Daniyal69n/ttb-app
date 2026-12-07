@@ -12,6 +12,7 @@ class AuthUser {
     required this.id,
     required this.email,
     required this.role,
+    this.employeeId,
     this.displayName,
     this.profile = const EmployeeProfile(),
   });
@@ -19,6 +20,7 @@ class AuthUser {
   final String id;
   final String email;
   final UserRole role;
+  final String? employeeId;
   final String? displayName;
   final EmployeeProfile profile;
 }

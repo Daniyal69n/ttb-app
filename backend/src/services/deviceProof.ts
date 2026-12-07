@@ -1,6 +1,6 @@
 import { createPublicKey, verify as verifySignature, type KeyObject } from "node:crypto";
 
-export function parseAndroidDevicePublicKey(value: string): KeyObject | null {
+export function parseDevicePublicKey(value: string): KeyObject | null {
   try {
     const key = createPublicKey({
       key: Buffer.from(value, "base64"),
@@ -19,12 +19,12 @@ export function parseAndroidDevicePublicKey(value: string): KeyObject | null {
   }
 }
 
-export function verifyAndroidDeviceProof(
+export function verifyDeviceProof(
   publicKey: string,
   challenge: string,
   signature: string,
 ): boolean {
-  const key = parseAndroidDevicePublicKey(publicKey);
+  const key = parseDevicePublicKey(publicKey);
   if (!key || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) return false;
   try {
     return verifySignature(
@@ -37,3 +37,6 @@ export function verifyAndroidDeviceProof(
     return false;
   }
 }
+
+export const parseAndroidDevicePublicKey = parseDevicePublicKey;
+export const verifyAndroidDeviceProof = verifyDeviceProof;

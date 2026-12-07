@@ -25,7 +25,9 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
   Future<AccountApprovalRequest> submitAccountRegistration(
     EmployeeRegistrationProfile profile,
   ) => Future<AccountApprovalRequest>.error(
-    const SecurityApprovalException('Use account registration to submit an employee request.'),
+    const SecurityApprovalException(
+      'Use account registration to submit an employee request.',
+    ),
   );
 
   @override
@@ -42,11 +44,15 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
     required AuthUser user,
     required DeviceIdentity device,
   }) => Future<DeviceBindingRequest>.error(
-    const SecurityApprovalException('Device enrollment is submitted automatically at sign-in.'),
+    const SecurityApprovalException(
+      'Device enrollment is submitted automatically at sign-in.',
+    ),
   );
 
   @override
-  Future<List<AccountApprovalRequest>> accountRequestsFor(AuthUser actor) async {
+  Future<List<AccountApprovalRequest>> accountRequestsFor(
+    AuthUser actor,
+  ) async {
     final response = await ApiClient.instance.get('/auth/approvals/accounts');
     final rows = response['data'] as List<dynamic>;
     return rows.map((row) {
@@ -62,7 +68,9 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
         requestedAt: DateTime.parse(item['createdAt'] as String),
         status: _decision(item['status'] as String? ?? 'Pending'),
         decidedBy: item['approver']?.toString(),
-        decisionAt: item['decidedAt'] == null ? null : DateTime.parse(item['decidedAt'] as String),
+        decisionAt: item['decidedAt'] == null
+            ? null
+            : DateTime.parse(item['decidedAt'] as String),
         decisionReason: item['reason'] as String?,
         isPreview: false,
       );
@@ -79,6 +87,12 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
       final device = item['device'] as Map<String, dynamic>;
       final userId = user['_id'] as String;
       final deviceId = device['_id'] as String;
+      final previousDeviceJson = device['replacementOf'];
+      final previousDevice = previousDeviceJson is Map
+          ? Map<String, dynamic>.from(previousDeviceJson)
+          : null;
+      final previousDeviceId = previousDevice?['_id'];
+      final previousDeviceCreatedAt = previousDevice?['createdAt'];
       return DeviceBindingRequest(
         id: item['_id'] as String,
         userId: userId,
@@ -92,9 +106,31 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
           isPreview: false,
         ),
         requestedAt: DateTime.parse(item['createdAt'] as String),
+        previousDevice: previousDevice == null || previousDeviceId is! String
+            ? null
+            : RegisteredDevice(
+                registrationId: previousDeviceId,
+                userId: userId,
+                model:
+                    previousDevice['deviceModel'] as String? ??
+                    'Previously registered device',
+                androidVersion:
+                    previousDevice['platform'] as String? ?? 'android',
+                approvedAt:
+                    DateTime.tryParse(
+                      previousDeviceCreatedAt as String? ?? '',
+                    ) ??
+                    DateTime.parse(item['createdAt'] as String),
+                status: previousDevice['status'] == 'Revoked'
+                    ? RegisteredDeviceStatus.revoked
+                    : RegisteredDeviceStatus.active,
+                isPreview: false,
+              ),
         status: _decision(item['status'] as String? ?? 'Pending'),
         decidedBy: item['approver']?.toString(),
-        decisionAt: item['decidedAt'] == null ? null : DateTime.parse(item['decidedAt'] as String),
+        decisionAt: item['decidedAt'] == null
+            ? null
+            : DateTime.parse(item['decidedAt'] as String),
         decisionReason: item['reason'] as String?,
         isPreview: false,
       );
@@ -118,7 +154,8 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
         action: item['action'] as String? ?? 'Unknown action',
         actor: item['user']?.toString() ?? 'System',
         timestamp: DateTime.parse(item['createdAt'] as String),
-        details: item['reason'] as String? ?? item['targetRecord']?.toString() ?? '',
+        details:
+            item['reason'] as String? ?? item['targetRecord']?.toString() ?? '',
         isPreview: false,
       );
     }).toList();
@@ -157,6 +194,8 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
     required String identifier,
     required String reason,
   }) => Future<void>.error(
-    const SecurityApprovalException('Failed login audit endpoint is not configured.'),
+    const SecurityApprovalException(
+      'Failed login audit endpoint is not configured.',
+    ),
   );
 }

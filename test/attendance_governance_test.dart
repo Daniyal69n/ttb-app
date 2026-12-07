@@ -10,6 +10,8 @@ import 'package:opsdesk/features/dashboard/screens/attendance_oversight_screen.d
 import 'package:opsdesk/features/dashboard/screens/gm_admin_dashboard_screen.dart';
 import 'package:opsdesk/features/dashboard/screens/leave_governance_screen.dart';
 import 'package:opsdesk/features/dashboard/screens/staff_attendance_screen.dart';
+import 'package:opsdesk/features/dashboard/services/api_attendance_oversight_service.dart';
+import 'package:opsdesk/features/dashboard/services/api_attendance_service.dart';
 import 'package:opsdesk/features/dashboard/services/attendance_preview_data.dart';
 import 'package:opsdesk/features/dashboard/services/leave_approval_preview_data.dart';
 import 'package:opsdesk/features/dashboard/services/location_service.dart';
@@ -63,6 +65,96 @@ class _FakePlaceLookupService implements PlaceLookupService {
       const PlaceLookupResult(cityName: 'Test City');
 }
 
+class _FakeAttendanceOversightService implements AttendanceOversightService {
+  _FakeAttendanceOversightService({List<AttendancePreviewRecord>? records})
+    : records = records ?? [];
+
+  final List<AttendancePreviewRecord> records;
+  final List<AttendanceCorrectionPreview> corrections = [];
+
+  @override
+  Future<AttendanceOversightResult> fetchMonth(
+    DateTime month, {
+    String? employeeId,
+  }) async => AttendanceOversightResult(
+    records: records
+        .where((record) => employeeId == null || record.userId == employeeId)
+        .toList(),
+    corrections: List.of(corrections),
+  );
+
+  @override
+  Future<void> correctCheckOut({
+    required String sessionId,
+    required DateTime checkOutAt,
+    required String reason,
+  }) async {
+    final record = records.firstWhere((item) => item.id == sessionId);
+    record.checkOutAt = checkOutAt;
+    corrections.insert(
+      0,
+      AttendanceCorrectionPreview(
+        recordId: sessionId,
+        recordedBy: 'Test GM',
+        reason: reason,
+        correctedAt: DateTime.now(),
+        dateTime: checkOutAt,
+      ),
+    );
+  }
+}
+
+class _FakeStaffAttendanceService implements StaffAttendanceService {
+  _FakeStaffAttendanceService({required this.userId, required this.history});
+
+  final String userId;
+  final _FakeAttendanceOversightService history;
+  int _nextId = 0;
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchToday() async => [];
+
+  @override
+  Future<Map<String, dynamic>> checkIn({
+    required EmployeeLocation location,
+    required String sessionType,
+    String? address,
+  }) async {
+    history.records.add(
+      AttendancePreviewRecord(
+        id: 'fake-session-${_nextId++}',
+        userId: userId,
+        name: userId,
+        role: UserRole.gmAdministrator,
+        date: DateTime(
+          location.capturedAt.year,
+          location.capturedAt.month,
+          location.capturedAt.day,
+        ),
+        checkInAt: location.capturedAt,
+        checkInLocation: location,
+        checkInAddress: address,
+      ),
+    );
+    return {};
+  }
+
+  @override
+  Future<Map<String, dynamic>> checkOut({
+    required EmployeeLocation location,
+    String? address,
+  }) async {
+    final record = history.records.lastWhere(
+      (item) => item.userId == userId && item.checkOutAt == null,
+    );
+    record
+      ..checkOutAt = location.capturedAt
+      ..checkOutLocation = location
+      ..checkOutAddress = address;
+    return {};
+  }
+}
+
 void main() {
   testWidgets('staff check-in and check-out capture distinct GPS fixes', (
     tester,
@@ -85,7 +177,11 @@ void main() {
         ),
       ],
     );
-    final data = AttendancePreviewData.instance;
+    final history = _FakeAttendanceOversightService();
+    final attendance = _FakeStaffAttendanceService(
+      userId: userId,
+      history: history,
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
@@ -93,6 +189,8 @@ void main() {
           session: _session(UserRole.gmAdministrator, userId),
           locationService: service,
           placeLookupService: _FakePlaceLookupService(),
+          attendanceService: attendance,
+          historyService: history,
         ),
       ),
     );
@@ -104,14 +202,13 @@ void main() {
     await tester.tap(find.text('Check Out'));
     await tester.pumpAndSettle();
 
-    final record = data.records.singleWhere((item) => item.userId == userId);
+    final record = history.records.singleWhere((item) => item.userId == userId);
     expect(service.locationReads, 2);
     expect(record.checkInLocation?.latitude, 33.1);
     expect(record.checkOutLocation?.latitude, 33.2);
     expect(record.checkInLocation, isNot(same(record.checkOutLocation)));
     expect(find.text('Check In Again'), findsOneWidget);
 
-    data.records.removeWhere((item) => item.userId == userId);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -131,6 +228,11 @@ void main() {
           session: _session(UserRole.storeKeeper, userId),
           locationService: service,
           placeLookupService: _FakePlaceLookupService(),
+          attendanceService: _FakeStaffAttendanceService(
+            userId: userId,
+            history: _FakeAttendanceOversightService(),
+          ),
+          historyService: _FakeAttendanceOversightService(),
         ),
       ),
     );
@@ -145,30 +247,36 @@ void main() {
       findsOneWidget,
     );
     expect(service.locationReads, 0);
-    expect(
-      AttendancePreviewData.instance.records.where(
-        (record) => record.userId == userId,
-      ),
-      isEmpty,
-    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('GM dashboard opens own staff attendance', (tester) async {
+    final history = _FakeAttendanceOversightService();
+    const userId = 'gm-navigation-test';
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.dark,
         routes: {
           AppRoutes.staffAttendance: (context) => StaffAttendanceScreen(
             session: ModalRoute.of(context)!.settings.arguments! as AuthSession,
+            historyService: history,
+            attendanceService: _FakeStaffAttendanceService(
+              userId: userId,
+              history: history,
+            ),
           ),
         },
         home: GmAdminDashboardScreen(
-          session: _session(UserRole.gmAdministrator, 'gm-navigation-test'),
+          session: _session(UserRole.gmAdministrator, userId),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('My Staff Attendance'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('My Staff Attendance'));
     await tester.pumpAndSettle();
     expect(find.byType(StaffAttendanceScreen), findsOneWidget);
@@ -234,15 +342,14 @@ void main() {
       id: 'attendance-correction-test',
       userId: 'another-gm-user',
       name: 'Correction Test Staff',
-      role: UserRole.gmAdministrator,
+      role: UserRole.employee,
       date: DateTime(now.year, now.month, now.day),
       checkInAt: now.subtract(const Duration(hours: 8)),
       checkInLocation: null,
       checkInAddress: null,
       isSample: true,
     );
-    final data = AttendancePreviewData.instance;
-    data.records.add(record);
+    final service = _FakeAttendanceOversightService(records: [record]);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -250,13 +357,10 @@ void main() {
         home: AttendanceOversightScreen(
           session: _session(UserRole.gmAdministrator, 'gm-correction-test'),
           initialSection: AttendanceOversightSection.missingCheckOuts,
+          service: service,
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<UserRole?>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('GM Admin').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Correct attendance'));
     await tester.pumpAndSettle();
@@ -269,11 +373,12 @@ void main() {
     );
     await tester.tap(find.text('Save Correction'));
     await tester.pumpAndSettle();
-    expect(data.corrections.first.reason, 'Manager-confirmed site departure');
+    expect(
+      service.corrections.first.reason,
+      'Manager-confirmed site departure',
+    );
     expect(record.checkOutAt, isNotNull);
 
-    data.records.removeWhere((item) => item.id == record.id);
-    data.corrections.removeWhere((item) => item.recordId == record.id);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -388,7 +493,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('attendance oversight is role guarded and shows preview banner', (
+  testWidgets('attendance oversight is role guarded and loads live data', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -409,12 +514,13 @@ void main() {
         theme: AppTheme.dark,
         home: AttendanceOversightScreen(
           session: _session(UserRole.ceoSuperAdmin, 'test-ceo'),
+          service: _FakeAttendanceOversightService(),
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('Preview data only · actual employee records'),
+      find.text('No attendance records match this selection.'),
       findsOneWidget,
     );
     expect(find.text('Employees'), findsOneWidget);

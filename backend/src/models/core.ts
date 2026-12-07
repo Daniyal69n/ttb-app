@@ -57,6 +57,7 @@ export const RegisteredDevice = mongoose.models.RegisteredDevice || mongoose.mod
 export const DeviceChallenge = mongoose.models.DeviceChallenge || mongoose.model("DeviceChallenge", new Schema({
   _id: { type: String, required: true },
   publicKey: { type: String, required: true },
+  platform: { type: String, enum: ["android", "ios"], default: "android" },
   challenge: { type: String, required: true },
   expiresAt: { type: Date, required: true, expires: 0 },
 }, { versionKey: false }));
@@ -122,11 +123,12 @@ export const LeaveApplication = mongoose.models.LeaveApplication || mongoose.mod
   category: { type: String, enum: ["CL", "SL", "EOL", "STL"], required: true },
   fromDate: { type: String, required: true },
   toDate: String,
+  dayBreakdown: [{ date: { type: String, required: true }, part: { type: String, enum: ["fullDay", "firstHalf", "secondHalf", null] } }],
   fromTime: String,
   toTime: String,
   durationMinutes: Number,
   reason: { type: String, required: true },
-  status: { type: String, enum: ["Pending", "Approved", "Rejected"], default: "Pending", index: true },
+  status: { type: String, enum: ["Pending", "Approved", "Rejected", "Cancelled"], default: "Pending", index: true },
   approver: { type: Schema.Types.ObjectId, ref: "User" },
   decidedAt: Date,
   reasonForDecision: String,
@@ -137,7 +139,7 @@ export const TentativeSheet = mongoose.models.TentativeSheet || mongoose.model("
   cbre: String,
   preparedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
   content: { type: Schema.Types.Mixed, required: true, default: {} },
-  status: { type: String, enum: ["Draft", "Published"], default: "Draft", index: true },
+  status: { type: String, enum: ["Draft", "Published", "Archived"], default: "Draft", index: true },
   publishedAt: Date,
   pdf: { publicId: String, secureUrl: String, resourceType: String, format: String, bytes: Number, uploadedAt: Date },
 }, { timestamps: true }));
@@ -176,6 +178,8 @@ export const ItemIssue = mongoose.models.ItemIssue || mongoose.model("ItemIssue"
   returnedQuantity: { type: Number, default: 0, min: 0 },
   status: { type: String, enum: ["Issued", "Partially Returned", "Returned"], default: "Issued" },
   issuedBy: ref("User"),
+  expectedReturnDate: Date,
+  purpose: String,
 }, { timestamps: true }));
 
 export const ItemReturn = mongoose.models.ItemReturn || mongoose.model("ItemReturn", new Schema({
@@ -183,11 +187,13 @@ export const ItemReturn = mongoose.models.ItemReturn || mongoose.model("ItemRetu
   quantity: { type: Number, required: true, min: 1 },
   condition: { type: String, enum: ["Good", "Damaged", "Lost"], default: "Good" },
   receivedBy: ref("User"),
+  notes: String,
 }, { timestamps: true }));
 
 export const Expense = mongoose.models.Expense || mongoose.model("Expense", new Schema({
   employee: ref("User"),
   amount: { type: Number, required: true, min: 0 },
+  expenseType: { type: String, enum: ["OPEX", "CAPEX"], default: "OPEX" },
   category: { type: String, required: true },
   description: String,
   expenseDate: { type: String, required: true },
@@ -197,7 +203,59 @@ export const Expense = mongoose.models.Expense || mongoose.model("Expense", new 
     bytes: Number, uploadedBy: { type: Schema.Types.ObjectId, ref: "User" }, uploadedAt: Date,
   },
   approver: { type: Schema.Types.ObjectId, ref: "User" },
+  decisionReason: String,
 }, { timestamps: true }));
+
+export const DailyWorkReport = mongoose.models.DailyWorkReport || mongoose.model("DailyWorkReport", new Schema({
+  user: ref("User"),
+  submittedByRole: { type: String, required: true },
+  reviewerRole: { type: String, enum: ["GM Admin", "CEO Super Admin"], required: true, index: true },
+  reportDate: { type: String, required: true, index: true },
+  siteName: { type: String, required: true, trim: true, maxlength: 120 },
+  siteLocation: { type: String, required: true, trim: true, maxlength: 300 },
+  assignedWork: { type: String, required: true, maxlength: 3000 },
+  completedWork: { type: String, required: true, maxlength: 5000 },
+  pendingWork: { type: String, default: "", maxlength: 3000 },
+  delayReason: { type: String, default: "", maxlength: 2000 },
+  workingHours: { type: Number, required: true, min: 0, max: 24 },
+  materials: [{
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    quantity: { type: String, required: true, trim: true, maxlength: 80 },
+  }],
+  issues: { type: String, default: "", maxlength: 3000 },
+  expenses: [{ type: Schema.Types.ObjectId, ref: "Expense" }],
+  attachments: [{
+    publicId: { type: String, required: true },
+    secureUrl: { type: String, required: true },
+    resourceType: { type: String, required: true },
+    format: String,
+    bytes: Number,
+    originalName: { type: String, required: true },
+    uploadedAt: { type: Date, required: true },
+    uploadedBy: ref("User"),
+  }],
+  additionalRemarks: { type: String, default: "", maxlength: 3000 },
+  status: { type: String, enum: ["Pending", "Approved", "Rejected", "Withdrawn"], default: "Pending", index: true },
+  submittedAt: { type: Date, required: true },
+  reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  reviewedAt: Date,
+  reviewRemarks: String,
+  history: [{ type: Schema.Types.Mixed }],
+  correctionRequests: [{
+    requestId: { type: String, required: true },
+    requestedBy: ref("User"),
+    requestedAt: { type: Date, required: true },
+    reason: { type: String, required: true },
+    requestedChanges: { type: String, required: true },
+    status: { type: String, enum: ["Pending", "Approved", "Rejected", "Applied"], default: "Pending" },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    reviewedAt: Date,
+    reviewerRemarks: String,
+    appliedAt: Date,
+  }],
+}, { timestamps: true }));
+mongoose.model("DailyWorkReport").schema.index({ user: 1, reportDate: -1 });
+mongoose.model("DailyWorkReport").schema.index({ reviewerRole: 1, status: 1, reportDate: -1 });
 
 export const Notification = mongoose.models.Notification || mongoose.model("Notification", new Schema({
   recipient: ref("User"),

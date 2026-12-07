@@ -1,11 +1,10 @@
 # TTB OpsDesk
 
 TTB OpsDesk is an Android-first Flutter application for T & T Brothers. The
-current phase includes the animated splash screen and employee sign-in,
-registration, password-recovery UI, and a GPS-gated employee dashboard with
-activity-summary views and four-tab navigation.
-Production authentication and registration remain unavailable until a backend
-is configured.
+app uses a backend for authentication, employee registration, GPS attendance,
+leave, expenses, inventory, notifications, and tentative sheets. Admin access
+and device approvals are role-controlled. Password recovery still needs a
+configured backend workflow.
 
 ## Requirements
 
@@ -20,13 +19,9 @@ flutter run
 ```
 On a fresh launch, the splash screen displays for at least four seconds before
 opening Login. Password recovery is available from the Login screen.
-Employee registration is also available from Login; submissions clearly report
-that registration is not configured until a real backend service is added.
-After an employee session opens the dashboard, the app requests foreground
-location permission and captures a current GPS fix. Attendance, daily report,
-and expense summaries remain unavailable until their data services are
-connected; the dashboard does not display sample transactions or attendance
-records.
+Employees can register from Login and await administrator approval. After
+sign-in, the app requests foreground location permission; attendance captures
+GPS only when the user checks in or out.
 
 ## Offline place labels
 
@@ -64,9 +59,24 @@ flutter build apk --debug --target-platform android-arm,android-arm64,android-x6
 Install `build/app/outputs/flutter-apk/app-debug.apk` on the phone. The command
 above includes common ARM phone architectures and x86_64 emulators. For an
 update, keep the Android application ID and signing key the same, and increase
-the build number after `+` in `pubspec.yaml`. This project currently uses the
-local Android debug key for APK signing; keep that key on the build machine to
-allow updates to APKs signed with it.
+the build number after `+` in `pubspec.yaml`. Debug builds use the machine's
+local Android debug key. Release builds never fall back to debug signing: they
+are unsigned unless `android/key.properties` and the referenced production
+keystore are configured.
+
+Create `android/key.properties` locally (it is Git-ignored) with the production
+keystore values:
+
+```properties
+storePassword=<keystore-password>
+keyPassword=<key-password>
+keyAlias=<key-alias>
+storeFile=app/<keystore-file>.jks
+```
+
+Keep the keystore and passwords private and backed up securely. Without a
+valid keystore and properties file, a release build is only an unsigned build
+check and must not be distributed.
 
 ## Validate
 
@@ -128,9 +138,11 @@ npm run bootstrap:ceo
 ```
 
 The CEO signs in with the email and password configured during bootstrap; the
-first successful sign-in automatically activates that device. Remove the
-bootstrap values and `CEO_BOOTSTRAP_KEY` from `.env` after setup. From the CEO
-dashboard, use **Create Operations Account** to
+first successful login creates and activates a platform-specific P-256 device
+key in Android Keystore or iOS Secure Enclave. Legacy CEO device records are
+migrated once when no valid P-256 device key has previously been registered.
+Remove the bootstrap values and `CEO_BOOTSTRAP_KEY` from `.env` after setup.
+From the CEO dashboard, use **Create Operations Account** to
 create GM Admin, Tentative Sheet Admin, and Store Keeper accounts. Employees
 register themselves from the app and require approval. From **All User
 Accounts**, the CEO can update account contact details, role, access status, or
@@ -146,11 +158,36 @@ physical Android device, use your computer's LAN IP and run:
 flutter run -d <device-id> --dart-define=API_BASE_URL=http://<computer-lan-ip>:5000
 ```
 
+For iOS, run on macOS with Xcode and provide an HTTPS API endpoint:
+
+```shell
+flutter run -d <ios-device-id> --dart-define=API_BASE_URL=https://your-api-host
+```
+
 Use HTTPS for any deployed or non-local environment. Cloudinary uploads remain
 server-side; Flutter must never contain Cloudinary API credentials.
 
-Authentication, employee registration/approval, device approval, and the
-backend APIs are connected. Some operational screens still use preview or
-unconfigured services and are not yet fully integrated with the backend; do
-not treat those screens as production-ready. iOS and production deployment
-also require platform-specific configuration and testing.
+Android and iOS login prove possession of a P-256 device key using a one-use,
+two-minute server challenge. Android keys stay in Android Keystore; iOS keys are
+created and retained in Secure Enclave and fail closed when it is unavailable.
+Both platforms use the same DER SPKI public-key and DER ECDSA signature format.
+Device approval and replacement continue to be enforced by the backend. iOS
+build and Secure Enclave device validation require macOS with Xcode and a
+Secure Enclave-capable iPhone; this Windows workspace cannot build or run them.
+
+Attendance sessions and oversight/corrections, profile edits, leave requests
+and approvals, expense submission and review, notifications, inventory
+operations, tentative-sheet PDFs, and daily work reports are connected to the
+backend. Daily reports support attachments, expense links, reviewer routing,
+withdrawal/resubmission, decisions, correction requests, and CEO overrides
+with report history and audit entries. Full-day leave counts consecutive
+calendar days (maximum five), including weekends and holidays. These workflows
+still need end-to-end testing against a deployed staging backend and real
+Android devices. The debug APK is not a production release: configure a public
+HTTPS API endpoint, production signing, and complete role-based staging tests
+before distributing it to clients.
+
+The employee dashboard summary is connected to the authenticated API; verify
+its calculations and data against a dedicated staging database before release.
+Email-based password recovery still needs an email provider and verified reset
+flow.

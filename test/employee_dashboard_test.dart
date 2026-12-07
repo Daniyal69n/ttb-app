@@ -14,11 +14,59 @@ import 'package:opsdesk/features/dashboard/models/daily_sheet.dart';
 import 'package:opsdesk/features/dashboard/models/leave_management_data.dart';
 import 'package:opsdesk/features/dashboard/models/offline_place.dart';
 import 'package:opsdesk/features/dashboard/screens/employee_dashboard_screen.dart';
+import 'package:opsdesk/features/dashboard/services/api_attendance_service.dart';
 import 'package:opsdesk/features/dashboard/services/daily_sheet_service.dart';
 import 'package:opsdesk/features/dashboard/services/employee_dashboard_data_service.dart';
+import 'package:opsdesk/features/dashboard/services/employee_profile_service.dart';
 import 'package:opsdesk/features/dashboard/services/leave_management_service.dart';
 import 'package:opsdesk/features/dashboard/services/location_service.dart';
 import 'package:opsdesk/features/dashboard/services/offline_place_lookup_service.dart';
+
+class _FakeAttendanceService extends ApiAttendanceService {
+  final List<Map<String, dynamic>> _sessions = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchToday() async =>
+      List<Map<String, dynamic>>.from(_sessions);
+
+  @override
+  Future<Map<String, dynamic>> checkIn({
+    required EmployeeLocation location,
+    required String sessionType,
+    String? address,
+  }) async {
+    final session = <String, dynamic>{
+      '_id': 'session-${_sessions.length + 1}',
+      'checkInAt': DateTime.now().toUtc().toIso8601String(),
+      'sessionType': sessionType,
+      'checkInLocation': {
+        'latitude': location.latitude,
+        'longitude': location.longitude,
+        'accuracy': location.accuracyMeters,
+        'address': address,
+      },
+    };
+    _sessions.add(session);
+    return session;
+  }
+
+  @override
+  Future<Map<String, dynamic>> checkOut({
+    required EmployeeLocation location,
+    String? address,
+  }) async {
+    final session = _sessions.last;
+    session
+      ..['checkOutAt'] = DateTime.now().toUtc().toIso8601String()
+      ..['checkOutLocation'] = {
+        'latitude': location.latitude,
+        'longitude': location.longitude,
+        'accuracy': location.accuracyMeters,
+        'address': address,
+      };
+    return session;
+  }
+}
 
 class _FakeLocationService implements LocationService {
   _FakeLocationService({
@@ -185,6 +233,33 @@ class _FakeLeaveManagementService implements LeaveManagementService {
     required LeaveDecision decision,
     String? comment,
   }) => throw UnimplementedError();
+
+  @override
+  Future<void> savePolicy({
+    required Map<LeaveType, double> annualEntitlements,
+    required Iterable<DateTime> holidays,
+    required bool active,
+    Iterable<DateTime> gazettedHolidays = const [],
+    Iterable<DateTime>? companyHolidays,
+  }) => throw UnimplementedError();
+}
+
+class _FakeEmployeeProfileService implements EmployeeProfileService {
+  String? savedName;
+  String? savedPhone;
+
+  @override
+  Future<void> saveProfile({
+    required String fullName,
+    required String phoneNumber,
+    required DateTime? dateOfBirth,
+    required String address,
+    required String emergencyContactName,
+    required String emergencyContactPhone,
+  }) async {
+    savedName = fullName;
+    savedPhone = phoneNumber;
+  }
 }
 
 AuthSession _testSession() => const AuthSession(
@@ -203,6 +278,8 @@ Future<void> _pumpDashboard(
   EmployeeDashboardDataService? dashboardDataService,
   DailySheetService? dailySheetService,
   LeaveManagementService? leaveManagementService,
+  ApiAttendanceService? attendanceService,
+  EmployeeProfileService? profileService,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -214,11 +291,13 @@ Future<void> _pumpDashboard(
         dashboardDataService:
             dashboardDataService ??
             const UnconfiguredEmployeeDashboardDataService(),
+        attendanceService: attendanceService ?? _FakeAttendanceService(),
         dailySheetService:
             dailySheetService ?? const UnconfiguredDailySheetService(),
         leaveManagementService:
             leaveManagementService ??
             const UnconfiguredLeaveManagementService(),
+        profileService: profileService ?? _FakeEmployeeProfileService(),
       ),
       routes: {
         AppRoutes.login: (_) =>
@@ -793,14 +872,18 @@ void main() {
       expect(find.text('PKR 2300.00'), findsOneWidget);
       await tester.ensureVisible(find.text('Submit Expenses & Check Out'));
       await tester.tap(find.text('Submit Expenses & Check Out'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        find.text('Attach a JPG or PNG receipt for each expense.'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Check Out Without Expenses'));
+      await tester.tap(find.text('Check Out Without Expenses'));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Expenses are recorded on this device only'),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(find.text('Submitted Expenses'), findsOneWidget);
-      expect(find.text('PKR 1500.00'), findsOneWidget);
-      expect(find.text('PKR 800.00'), findsOneWidget);
       expect(find.text('Checked Out'), findsOneWidget);
       expect(find.text('Check In Again'), findsOneWidget);
       expect(service.locationReads, 3);
@@ -860,10 +943,12 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final profileService = _FakeEmployeeProfileService();
     await _pumpDashboard(
       tester,
       _FakeLocationService(),
       _FakePlaceLookupService(const PlaceLookupResult()),
+      profileService: profileService,
     );
     await tester.tap(find.text('Allow Location'));
     await tester.pumpAndSettle();
@@ -890,7 +975,9 @@ void main() {
 
     expect(find.text('Ayesha Zahra'), findsOneWidget);
     expect(find.text('03001234567'), findsOneWidget);
-    expect(find.textContaining('not synced yet'), findsOneWidget);
+    expect(find.text('Profile saved to your company account.'), findsOneWidget);
+    expect(profileService.savedName, 'Ayesha Zahra');
+    expect(profileService.savedPhone, '03001234567');
     expect(tester.takeException(), isNull);
   });
 }

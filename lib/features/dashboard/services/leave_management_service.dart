@@ -21,6 +21,14 @@ abstract interface class LeaveManagementService {
     required LeaveDecision decision,
     String? comment,
   });
+
+  Future<void> savePolicy({
+    required Map<LeaveType, double> annualEntitlements,
+    required Iterable<DateTime> holidays,
+    required bool active,
+    Iterable<DateTime> gazettedHolidays = const [],
+    Iterable<DateTime>? companyHolidays,
+  });
 }
 
 class LeaveManagementServiceException implements Exception {
@@ -66,5 +74,14 @@ class UnconfiguredLeaveManagementService implements LeaveManagementService {
     required String applicationId,
     required LeaveDecision decision,
     String? comment,
+  }) => Future.error(const LeaveManagementServiceUnavailableException());
+
+  @override
+  Future<void> savePolicy({
+    required Map<LeaveType, double> annualEntitlements,
+    required Iterable<DateTime> holidays,
+    required bool active,
+    Iterable<DateTime> gazettedHolidays = const [],
+    Iterable<DateTime>? companyHolidays,
   }) => Future.error(const LeaveManagementServiceUnavailableException());
 }

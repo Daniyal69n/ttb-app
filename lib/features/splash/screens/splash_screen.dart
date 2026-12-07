@@ -5,9 +5,14 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/widgets/ttb_logo.dart';
+import '../../auth/models/auth_session.dart';
+import '../../auth/services/api_auth_service.dart';
+import '../../auth/services/auth_service.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  const SplashScreen({super.key, this.authService = const ApiAuthService()});
+
+  final AuthService authService;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -21,7 +26,8 @@ class _SplashScreenState extends State<SplashScreen>
   late final Animation<double> _fadeAnimation;
   late final Animation<double> _scaleAnimation;
   late final Stopwatch _startupStopwatch;
-  Timer? _navigationTimer;
+  Timer? _minimumDurationTimer;
+  Completer<void>? _minimumDurationCompleter;
   bool _hasNavigated = false;
 
   @override
@@ -41,29 +47,45 @@ class _SplashScreenState extends State<SplashScreen>
       end: 1,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
     _controller.forward();
-    _scheduleLoginNavigation();
+    unawaited(_restoreSessionAndNavigate());
   }
 
-  void _scheduleLoginNavigation() {
-    final remaining = _minimumSplashDuration - _startupStopwatch.elapsed;
-    if (remaining <= Duration.zero) {
-      _navigateToLogin();
-      return;
+  Future<void> _restoreSessionAndNavigate() async {
+    AuthSession? session;
+    try {
+      session = await widget.authService.getCurrentSession();
+    } on AuthException {
+      session = null;
     }
 
-    _navigationTimer = Timer(remaining, _navigateToLogin);
-  }
-
-  void _navigateToLogin() {
+    final remaining = _minimumSplashDuration - _startupStopwatch.elapsed;
+    if (remaining > Duration.zero) {
+      final completer = Completer<void>();
+      _minimumDurationCompleter = completer;
+      _minimumDurationTimer = Timer(remaining, completer.complete);
+      await completer.future;
+    }
     if (!mounted || _hasNavigated) return;
     _hasNavigated = true;
-    Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+    if (session == null) {
+      Navigator.of(context).pushReplacementNamed(AppRoutes.login);
+    } else {
+      Navigator.of(context).pushReplacementNamed(
+        AppRoutes.dashboardForRole(session.user.role),
+        arguments: session,
+      );
+    }
   }
 
   @override
   void dispose() {
-    _navigationTimer?.cancel();
     _startupStopwatch.stop();
+    _minimumDurationTimer?.cancel();
+    final minimumDurationCompleter = _minimumDurationCompleter;
+    if (minimumDurationCompleter != null &&
+        !minimumDurationCompleter.isCompleted) {
+      minimumDurationCompleter.complete();
+    }
     _controller.dispose();
     super.dispose();
   }

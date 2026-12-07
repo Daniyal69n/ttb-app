@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/tentative_sheet.dart';
@@ -86,6 +87,25 @@ class AdminDashboardScreen extends StatelessWidget {
               leading: const CircleAvatar(
                 backgroundColor: Color(0x33923FC1),
                 child: Icon(
+                  Icons.beach_access_outlined,
+                  color: AppColors.primaryPurple,
+                ),
+              ),
+              title: const Text('My Leave'),
+              subtitle: const Text('Apply for leave and review decisions'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(
+                context,
+              ).pushNamed(AppRoutes.leaveManagement, arguments: session),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            color: AppColors.darkSurface,
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0x33923FC1),
+                child: Icon(
                   Icons.table_view_rounded,
                   color: AppColors.primaryPurple,
                 ),
@@ -103,6 +123,25 @@ class AdminDashboardScreen extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            color: AppColors.darkSurface,
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: Color(0x33923FC1),
+                child: Icon(
+                  Icons.assignment_outlined,
+                  color: AppColors.primaryPurple,
+                ),
+              ),
+              title: const Text('Daily Work Reports'),
+              subtitle: const Text('Submit and track your field work'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(
+                context,
+              ).pushNamed(AppRoutes.dailyWorkReports, arguments: session),
             ),
           ),
           const SizedBox(height: 12),
@@ -157,9 +196,10 @@ class TentativeSheetManagementScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (session.user.role != UserRole.administrator) {
+    if (session.user.role != UserRole.administrator &&
+        session.user.role != UserRole.ceoSuperAdmin) {
       return const Scaffold(
-        body: Center(child: Text('Administrator access is required.')),
+        body: Center(child: Text('Tentative Sheet Admin access is required.')),
       );
     }
     return Scaffold(
@@ -275,7 +315,8 @@ class _SheetsSection extends StatelessWidget {
               child: ListTile(
                 title: Text(sheet.title),
                 subtitle: Text(
-                  '${_sheetDate(sheet.date)} · Prepared by ${sheet.preparedBy}',
+                  '${_sheetDate(sheet.date)} · Prepared by ${sheet.preparedBy} · '
+                  'Revision ${sheet.revision}',
                 ),
                 trailing: Text(status.name.toUpperCase()),
                 onTap: onOpen == null ? null : () => onOpen!(sheet),
@@ -499,6 +540,7 @@ class _TentativeSheetEditorScreenState
     publishedAt: _base.publishedAt,
     createdByAdminId: _base.createdByAdminId,
     revision: _base.revision,
+    pdfUrl: _base.pdfUrl,
   );
 
   Future<void> _preview() async {
@@ -592,6 +634,8 @@ class _TentativeSheetEditorScreenState
         if (mounted && _allowPop) Navigator.of(context).pop();
       });
     } on TentativeSheetServiceUnavailableException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } finally {
       if (mounted) setState(() => _busy = false);

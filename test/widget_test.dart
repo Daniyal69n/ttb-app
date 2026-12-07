@@ -2,10 +2,35 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:opsdesk/app.dart';
+import 'package:opsdesk/features/auth/models/auth_session.dart';
+import 'package:opsdesk/features/auth/services/auth_service.dart';
+
+class _NoSessionAuthService implements AuthService {
+  const _NoSessionAuthService();
+
+  @override
+  Future<AuthSession?> getCurrentSession() async => null;
+
+  @override
+  Future<AuthSession> signIn({
+    required String identifier,
+    required String password,
+    required bool rememberMe,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> sendPasswordResetEmail({required String email}) =>
+      throw UnimplementedError();
+
+  @override
+  Future<void> signOut() => throw UnimplementedError();
+}
 
 void main() {
   testWidgets('renders the TTB OpsDesk splash branding', (tester) async {
-    await tester.pumpWidget(const TtbOpsDeskApp());
+    await tester.pumpWidget(
+      const TtbOpsDeskApp(authService: _NoSessionAuthService()),
+    );
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.text('TTB OpsDesk'), findsOneWidget);
@@ -19,7 +44,9 @@ void main() {
   testWidgets('shows splash for at least four seconds before login', (
     tester,
   ) async {
-    await tester.pumpWidget(const TtbOpsDeskApp());
+    await tester.pumpWidget(
+      const TtbOpsDeskApp(authService: _NoSessionAuthService()),
+    );
 
     expect(find.text('Employee & Operations Management'), findsOneWidget);
     expect(find.text('Welcome Back!'), findsNothing);
@@ -41,7 +68,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(const TtbOpsDeskApp());
+    await tester.pumpWidget(
+      const TtbOpsDeskApp(authService: _NoSessionAuthService()),
+    );
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.text('TTB OpsDesk'), findsOneWidget);
@@ -60,7 +89,9 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
 
-      await tester.pumpWidget(const TtbOpsDeskApp());
+      await tester.pumpWidget(
+        const TtbOpsDeskApp(authService: _NoSessionAuthService()),
+      );
       await tester.pump(const Duration(milliseconds: 600));
 
       for (final finder in [

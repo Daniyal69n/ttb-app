@@ -7,7 +7,6 @@ import 'package:opsdesk/features/auth/models/auth_session.dart';
 import 'package:opsdesk/features/auth/screens/forgot_password_screen.dart';
 import 'package:opsdesk/features/auth/screens/login_screen.dart';
 import 'package:opsdesk/features/auth/screens/register_screen.dart';
-import 'package:opsdesk/features/auth/services/auth_service.dart';
 
 AuthSession _session(UserRole role) => AuthSession(
   user: AuthUser(
@@ -31,10 +30,9 @@ Future<void> _openRoute(
           body: Center(
             child: ElevatedButton(
               key: const ValueKey('open-protected-route'),
-              onPressed: () => Navigator.of(context).pushNamed(
-                route,
-                arguments: _session(role),
-              ),
+              onPressed: () => Navigator.of(
+                context,
+              ).pushNamed(route, arguments: _session(role)),
               child: const Text('Open'),
             ),
           ),
@@ -127,7 +125,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await _openRoute(tester, AppRoutes.gmAdminDashboard, UserRole.gmAdministrator);
+    await _openRoute(
+      tester,
+      AppRoutes.gmAdminDashboard,
+      UserRole.gmAdministrator,
+    );
 
     expect(find.text('GM Admin Dashboard'), findsOneWidget);
     expect(find.text('Tentative Sheet Management'), findsNothing);
@@ -143,12 +145,17 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await _openRoute(tester, AppRoutes.ceoDashboard, UserRole.ceoSuperAdmin);
+    await tester.scrollUntilVisible(
+      find.text('Salary & Payroll'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
 
     expect(find.text('CEO Super Admin'), findsOneWidget);
     expect(find.text('CEO CONTROL CENTER'), findsOneWidget);
     expect(find.text('GM Admin Dashboard'), findsNothing);
     expect(find.text('Tentative Sheet Management'), findsNothing);
-    expect(find.text('OpsDesk API integration'), findsOneWidget);
+    expect(find.text('Salary & Payroll'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

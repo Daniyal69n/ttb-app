@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
-import '../models/auth_session.dart';
 import '../services/auth_service.dart';
 import '../services/security_approval_service.dart';
 import '../services/unconfigured_auth_service.dart';
@@ -82,16 +81,10 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       if (!mounted) return;
 
-      final destination = switch (session.user.role) {
-        UserRole.employee || UserRole.manager => AppRoutes.employeeDashboard,
-        UserRole.administrator => AppRoutes.adminDashboard,
-        UserRole.gmAdministrator => AppRoutes.gmAdminDashboard,
-        UserRole.ceoSuperAdmin => AppRoutes.ceoDashboard,
-        UserRole.storeKeeper => AppRoutes.storeManagement,
-      };
-      Navigator.of(
-        context,
-      ).pushReplacementNamed(destination, arguments: session);
+      Navigator.of(context).pushReplacementNamed(
+        AppRoutes.dashboardForRole(session.user.role),
+        arguments: session,
+      );
     } on AuthException catch (error) {
       var message = error.message;
       final securityService = widget.securityService;

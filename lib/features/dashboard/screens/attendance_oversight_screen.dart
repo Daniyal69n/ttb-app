@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/network/api_client.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/employee_location.dart';
+import '../services/api_attendance_oversight_service.dart';
 import '../services/attendance_preview_data.dart';
 
 enum AttendanceOversightSection {
@@ -22,10 +26,12 @@ class AttendanceOversightScreen extends StatefulWidget {
     super.key,
     required this.session,
     this.initialSection = AttendanceOversightSection.overview,
+    this.service = const ApiAttendanceOversightService(),
   });
 
   final AuthSession session;
   final AttendanceOversightSection initialSection;
+  final AttendanceOversightService service;
 
   @override
   State<AttendanceOversightScreen> createState() =>
@@ -33,10 +39,13 @@ class AttendanceOversightScreen extends StatefulWidget {
 }
 
 class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
-  final _data = AttendancePreviewData.instance;
   late AttendanceOversightSection _section;
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   UserRole? _roleFilter;
+  List<AttendancePreviewRecord> _records = const [];
+  List<AttendanceCorrectionPreview> _corrections = const [];
+  bool _isLoading = true;
+  String? _error;
 
   bool get _isCeo => widget.session.user.role == UserRole.ceoSuperAdmin;
   bool get _hasAccess =>
@@ -46,6 +55,17 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
   void initState() {
     super.initState();
     _section = widget.initialSection;
+    if (_hasAccess) unawaited(_loadMonth());
+  }
+
+  @override
+  void didUpdateWidget(covariant AttendanceOversightScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_hasAccess &&
+        (oldWidget.session.user.id != widget.session.user.id ||
+            oldWidget.service != widget.service)) {
+      unawaited(_loadMonth());
+    }
   }
 
   @override
@@ -61,29 +81,64 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
         ),
       );
     }
-    return AnimatedBuilder(
-      animation: _data,
-      builder: (context, _) {
-        final records = _filteredRecords;
-        return Scaffold(
-          backgroundColor: AppColors.black,
-          appBar: AppBar(
-            title: Text(_title),
-            backgroundColor: AppColors.darkSurface,
+    final records = _filteredRecords;
+    return Scaffold(
+      backgroundColor: AppColors.black,
+      appBar: AppBar(
+        title: Text(_title),
+        backgroundColor: AppColors.darkSurface,
+        actions: [
+          IconButton(
+            tooltip: 'Refresh attendance',
+            onPressed: _isLoading ? null : _loadMonth,
+            icon: const Icon(Icons.refresh),
           ),
-          body: Column(
-            children: [
-              const _SampleDataNotice(),
-              _SectionNavigation(
-                selected: _section,
-                onSelected: (section) => setState(() => _section = section),
-              ),
-              Expanded(child: _buildSection(records)),
-            ],
+        ],
+      ),
+      body: Column(
+        children: [
+          _SectionNavigation(
+            selected: _section,
+            onSelected: (section) => setState(() => _section = section),
           ),
-        );
-      },
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? _OverviewEmpty(message: _error!)
+                : _buildSection(records),
+          ),
+        ],
+      ),
     );
+  }
+
+  Future<void> _loadMonth() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.service.fetchMonth(_month);
+      if (!mounted) return;
+      setState(() {
+        _records = result.records;
+        _corrections = result.corrections;
+        _isLoading = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Unable to load attendance: $error';
+        _isLoading = false;
+      });
+    }
   }
 
   String get _title => switch (_section) {
@@ -99,7 +154,7 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
   };
 
   List<AttendancePreviewRecord> get _filteredRecords {
-    final records = _data.records.where((record) {
+    final records = _records.where((record) {
       if (_roleFilter != null && record.role != _roleFilter) return false;
       if (_section == AttendanceOversightSection.employees &&
           record.role != UserRole.employee) {
@@ -118,9 +173,7 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
       if (_section == AttendanceOversightSection.lwp && !record.isLwp) {
         return false;
       }
-      if (_section != AttendanceOversightSection.lwp &&
-          _section != AttendanceOversightSection.corrections &&
-          !_sameMonth(record.date, _month)) {
+      if (!_sameMonth(record.date, _month)) {
         return false;
       }
       return true;
@@ -141,7 +194,7 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
         _monthlySummary(records),
       if (records.isEmpty)
         const _OverviewEmpty(
-          message: 'No preview attendance records match this selection.',
+          message: 'No attendance records match this selection.',
         ),
       if (_section != AttendanceOversightSection.corrections)
         for (final record in records)
@@ -153,7 +206,12 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
                 _section == AttendanceOversightSection.employees ||
                 _section == AttendanceOversightSection.staff ||
                 _section == AttendanceOversightSection.missingCheckOuts,
-            canCorrect: _isCeo || record.userId != widget.session.user.id,
+            canCorrect:
+                record.userId != widget.session.user.id &&
+                (_isCeo ||
+                    (widget.session.user.role == UserRole.gmAdministrator &&
+                        record.role != UserRole.gmAdministrator &&
+                        record.role != UserRole.ceoSuperAdmin)),
             onCorrect: () => _correctCheckOut(record),
           ),
       if (_section == AttendanceOversightSection.corrections) ...[
@@ -166,17 +224,17 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        if (_data.corrections.isEmpty)
-          const _OverviewEmpty(message: 'No preview corrections recorded.'),
-        for (final correction in _data.corrections)
-          _CorrectionTile(correction: correction, data: _data),
+        if (_corrections.isEmpty)
+          const _OverviewEmpty(message: 'No attendance corrections recorded.'),
+        for (final correction in _corrections)
+          _CorrectionTile(correction: correction, records: _records),
       ],
       if (_section == AttendanceOversightSection.calendar)
         _CalendarLegend(month: _month, records: records),
       if (_section == AttendanceOversightSection.gpsLocations)
         const _InfoNote(
           text:
-              'GPS fields in sample records are illustrative preview data. Live staff check-ins capture real coordinates only after the user taps an attendance action.',
+              'GPS details are shown only when they were recorded during a real attendance action.',
         ),
     ],
   );
@@ -186,8 +244,7 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
     child: Row(
       children: [
         IconButton(
-          onPressed: () =>
-              setState(() => _month = DateTime(_month.year, _month.month - 1)),
+          onPressed: () => _moveMonth(-1),
           icon: const Icon(Icons.chevron_left),
         ),
         Expanded(
@@ -202,13 +259,17 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
           ),
         ),
         IconButton(
-          onPressed: () =>
-              setState(() => _month = DateTime(_month.year, _month.month + 1)),
+          onPressed: () => _moveMonth(1),
           icon: const Icon(Icons.chevron_right),
         ),
       ],
     ),
   );
+
+  void _moveMonth(int offset) {
+    setState(() => _month = DateTime(_month.year, _month.month + offset));
+    unawaited(_loadMonth());
+  }
 
   Widget _rolePicker() {
     final choices = _section == AttendanceOversightSection.employees
@@ -285,15 +346,19 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
       builder: (_) => _CorrectionDialog(record: record),
     );
     if (!mounted || result == null) return;
-    _data.correctCheckOut(
-      record: record,
-      checkOutAt: result.checkOutAt,
-      actor: widget.session.user,
-      reason: result.reason,
-    );
-    _showMessage(
-      'Attendance correction recorded in the preview audit history.',
-    );
+    try {
+      await widget.service.correctCheckOut(
+        sessionId: record.id,
+        checkOutAt: result.checkOutAt,
+        reason: result.reason,
+      );
+      await _loadMonth();
+      if (mounted) _showMessage('Attendance correction saved.');
+    } on ApiException catch (error) {
+      if (mounted) _showMessage(error.message);
+    } catch (error) {
+      if (mounted) _showMessage('Unable to save attendance correction: $error');
+    }
   }
 
   void _showMessage(String message) {
@@ -600,14 +665,14 @@ class _LocationDetail extends StatelessWidget {
 }
 
 class _CorrectionTile extends StatelessWidget {
-  const _CorrectionTile({required this.correction, required this.data});
+  const _CorrectionTile({required this.correction, required this.records});
 
   final AttendanceCorrectionPreview correction;
-  final AttendancePreviewData data;
+  final List<AttendancePreviewRecord> records;
 
   @override
   Widget build(BuildContext context) {
-    final record = data.records.where((item) => item.id == correction.recordId);
+    final record = records.where((item) => item.id == correction.recordId);
     return Card(
       color: AppColors.darkSurface,
       child: ListTile(
@@ -822,22 +887,6 @@ class _TinyTag extends StatelessWidget {
     child: Text(
       label,
       style: const TextStyle(color: Color(0xFFBD83F2), fontSize: 9),
-    ),
-  );
-}
-
-class _SampleDataNotice extends StatelessWidget {
-  const _SampleDataNotice();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    color: const Color(0xFF30213C),
-    padding: const EdgeInsets.all(9),
-    width: double.infinity,
-    child: const Text(
-      'Preview data only · actual employee records require a shared backend.',
-      textAlign: TextAlign.center,
-      style: TextStyle(color: AppColors.white, fontSize: 10),
     ),
   );
 }

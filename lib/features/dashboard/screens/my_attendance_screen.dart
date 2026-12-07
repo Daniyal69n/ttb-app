@@ -6,12 +6,16 @@ import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/network/api_client.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/employee_dashboard_data.dart';
+import '../models/expense_claim.dart';
 import '../models/employee_location.dart';
 import '../models/leave_management_data.dart';
 import '../models/offline_place.dart';
 import '../services/employee_dashboard_data_service.dart';
+import '../services/api_attendance_service.dart';
+import '../services/api_expense_service.dart';
 import '../services/leave_management_service.dart';
 import '../services/location_service.dart';
 import '../services/offline_place_lookup_service.dart';
@@ -23,6 +27,7 @@ class MyAttendanceScreen extends StatefulWidget {
     required this.dataService,
     required this.locationService,
     required this.placeLookupService,
+    this.attendanceService = const ApiAttendanceService(),
     this.leaveManagementService = const UnconfiguredLeaveManagementService(),
     this.calendarPolicy = const AttendanceCalendarPolicy(),
   });
@@ -31,6 +36,7 @@ class MyAttendanceScreen extends StatefulWidget {
   final EmployeeDashboardDataService dataService;
   final LocationService locationService;
   final PlaceLookupService placeLookupService;
+  final ApiAttendanceService attendanceService;
   final LeaveManagementService leaveManagementService;
   final AttendanceCalendarPolicy calendarPolicy;
 
@@ -46,6 +52,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
   List<LeaveApplication> _approvedLeaves = const [];
   LeavePolicy? _leavePolicy;
   String? _leaveIntegrationError;
+  String? _attendanceIntegrationError;
   bool _isWeekView = false;
   bool _isCapturingLocation = false;
   _LiveAttendance? _todayAttendance;
@@ -62,6 +69,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     _selectedDate = DateTime(today.year, today.month, today.day);
     _attendanceStream = _watchAttendance();
     _watchApprovedLeaves();
+    unawaited(_restoreTodaySessions());
   }
 
   @override
@@ -124,6 +132,84 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
         );
   }
 
+  Future<void> _restoreTodaySessions() async {
+    try {
+      final records = await widget.attendanceService.fetchToday();
+      final sessions = records.map(_liveAttendanceFromJson).toList();
+      if (sessions.any((session) => session == null)) {
+        throw const ApiException('The attendance response was invalid.');
+      }
+      final restored = sessions.cast<_LiveAttendance>();
+      if (!mounted) return;
+      setState(() {
+        _todaySessions
+          ..clear()
+          ..addAll(restored);
+        _todayAttendance = restored.isEmpty ? null : restored.last;
+        _attendanceIntegrationError = null;
+      });
+      if (_todayAttendance?.checkOutAt == null && restored.isNotEmpty) {
+        _workingTimer?.cancel();
+        _workingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted) setState(() => _clock = DateTime.now());
+        });
+      }
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _attendanceIntegrationError = error.message);
+    }
+  }
+
+  _LiveAttendance? _liveAttendanceFromJson(Map<String, dynamic> json) {
+    final checkInAt = DateTime.tryParse('${json['checkInAt']}')?.toLocal();
+    if (checkInAt == null) return null;
+    final checkInLocation = _employeeLocationFromJson(
+      json['checkInLocation'],
+      capturedAt: checkInAt,
+    );
+    if (checkInLocation == null) return null;
+    final checkOutAt = json['checkOutAt'] == null
+        ? null
+        : DateTime.tryParse('${json['checkOutAt']}')?.toLocal();
+    final checkOutLocation = json['checkOutLocation'] == null
+        ? null
+        : _employeeLocationFromJson(
+            json['checkOutLocation'],
+            capturedAt: checkOutAt ?? checkInAt,
+          );
+    final sessionType = json['sessionType'];
+    if (sessionType != 'WS' && sessionType != 'SB' && sessionType != 'Normal') {
+      return null;
+    }
+    return _LiveAttendance(
+      checkInAt: checkInAt,
+      checkInLocation: checkInLocation,
+      checkInPlace: null,
+      companyCode: sessionType == 'SB'
+          ? CompanyAttendanceCode.sb
+          : CompanyAttendanceCode.ws,
+      checkOutAt: checkOutAt,
+      checkOutLocation: checkOutLocation,
+      checkOutPlace: null,
+    );
+  }
+
+  EmployeeLocation? _employeeLocationFromJson(
+    Object? value, {
+    required DateTime capturedAt,
+  }) {
+    if (value is! Map) return null;
+    final latitude = value['latitude'];
+    final longitude = value['longitude'];
+    if (latitude is! num || longitude is! num) return null;
+    final accuracy = value['accuracy'];
+    return EmployeeLocation(
+      latitude: latitude.toDouble(),
+      longitude: longitude.toDouble(),
+      accuracyMeters: accuracy is num ? accuracy.toDouble() : 0,
+      capturedAt: capturedAt,
+    );
+  }
+
   void _moveMonth(int offset) {
     final next = DateTime(_selectedMonth.year, _selectedMonth.month + offset);
     final previousYear = _selectedMonth.year;
@@ -163,6 +249,10 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     final end = _isWeekView
         ? start.add(const Duration(days: 6))
         : DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0);
+    bool isHoliday(DateTime date) =>
+        widget.calendarPolicy.isHoliday(date) ||
+        (_leavePolicy?.holidays.any((holiday) => _sameDay(holiday, date)) ??
+            false);
     final records = <AttendanceHistoryRecord>[];
     for (final month
         in data?.attendance?.months ?? const <MonthlyAttendanceSummary>[]) {
@@ -218,8 +308,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
             date.isAfter(end) ||
             (day.part == null && !isShortTime) ||
             records.any((record) => _sameDay(record.date, date)) ||
-            (widget.calendarPolicy.isHoliday(date) &&
-                _leavePolicy?.weekendsCountAsLeave != true)) {
+            (isHoliday(date) && _leavePolicy?.weekendsCountAsLeave != true)) {
           continue;
         }
         final isHalfDay = day.part != null && day.part != LeaveDayPart.fullDay;
@@ -250,7 +339,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
       !date.isAfter(end);
       date = date.add(const Duration(days: 1))
     ) {
-      if (widget.calendarPolicy.isHoliday(date) &&
+      if (isHoliday(date) &&
           !records.any((record) => _sameDay(record.date, date))) {
         records.add(
           AttendanceHistoryRecord(
@@ -436,24 +525,32 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
         place: capture.place,
       );
       if (!mounted || confirmed != true) return;
-      final checkInAt = DateTime.now();
-      final session = _LiveAttendance(
-        checkInAt: checkInAt,
-        checkInLocation: capture.location,
-        checkInPlace: capture.place,
-        companyCode: sessionCode,
+      final created = await widget.attendanceService.checkIn(
+        location: capture.location,
+        address: capture.place?.primaryLabel,
+        sessionType: sessionCode == CompanyAttendanceCode.sb ? 'SB' : 'WS',
       );
+      final session = _liveAttendanceFromJson(created);
+      if (session == null) {
+        throw const ApiException('The server returned an invalid check-in.');
+      }
       setState(() {
         _todayAttendance = session;
         _todaySessions.add(session);
-        _selectedDate = _dayOnly(checkInAt);
-        _selectedMonth = DateTime(checkInAt.year, checkInAt.month);
+        _selectedDate = _dayOnly(session.checkInAt);
+        _selectedMonth = DateTime(
+          session.checkInAt.year,
+          session.checkInAt.month,
+        );
+        _attendanceIntegrationError = null;
       });
       _workingTimer?.cancel();
       _workingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => _clock = DateTime.now());
       });
     } on LocationAccessException catch (error) {
+      _showMessage(error.message);
+    } on ApiException catch (error) {
       _showMessage(error.message);
     } finally {
       if (mounted) setState(() => _isCapturingLocation = false);
@@ -486,31 +583,36 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
                 workingDuration: DateTime.now().difference(current.checkInAt),
                 location: capture.location,
                 place: capture.place,
+                expenseService: const ApiExpenseService(),
               ),
             );
       if (!mounted || submission == null) return;
-      final checkOutAt = DateTime.now();
-      final completedSession = current.copyWith(
-        checkOutAt: checkOutAt,
-        checkOutLocation: capture.location,
-        checkOutPlace: capture.place,
+      final stored = await widget.attendanceService.checkOut(
+        location: capture.location,
+        address: capture.place?.primaryLabel,
       );
+      final completedSession = _liveAttendanceFromJson(stored);
+      if (completedSession == null) {
+        throw const ApiException('The server returned an invalid check-out.');
+      }
       setState(() {
         _todayAttendance = completedSession;
         if (_todaySessions.isNotEmpty) {
           _todaySessions[_todaySessions.length - 1] = completedSession;
         }
         _submittedExpenses.addAll(submission.expenses);
+        _attendanceIntegrationError = null;
       });
       _workingTimer?.cancel();
       _workingTimer = null;
       _showMessage(
         submission.expenses.isEmpty
             ? 'Checked out successfully.'
-            : 'Checkout complete. Expenses are recorded on this device only; '
-                  'they have not been synced.',
+            : 'Checked out. Expense claims were submitted for review.',
       );
     } on LocationAccessException catch (error) {
+      _showMessage(error.message);
+    } on ApiException catch (error) {
       _showMessage(error.message);
     } finally {
       if (mounted) setState(() => _isCapturingLocation = false);
@@ -570,6 +672,17 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_attendanceIntegrationError != null)
+                    MaterialBanner(
+                      content: Text(_attendanceIntegrationError!),
+                      leading: const Icon(Icons.error_outline_rounded),
+                      actions: [
+                        TextButton(
+                          onPressed: _restoreTodaySessions,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
                   _MonthNavigation(
                     month: _selectedMonth,
                     onPrevious: () => _moveMonth(-1),
@@ -2252,6 +2365,7 @@ class _CheckoutSheet extends StatefulWidget {
     required this.workingDuration,
     required this.location,
     required this.place,
+    required this.expenseService,
   });
 
   final String employeeId;
@@ -2261,6 +2375,7 @@ class _CheckoutSheet extends StatefulWidget {
   final Duration workingDuration;
   final EmployeeLocation location;
   final PlaceLookupResult? place;
+  final ApiExpenseService expenseService;
 
   @override
   State<_CheckoutSheet> createState() => _CheckoutSheetState();
@@ -2273,6 +2388,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
   final List<_ExpenseDraft> _drafts = [];
   _ExpenseType? _expenseType;
   bool _noExpenses = false;
+  bool _isSubmitting = false;
   String? _validationError;
 
   @override
@@ -2292,9 +2408,12 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
     try {
       final image = await _picker.pickImage(source: source, imageQuality: 82);
       if (mounted && image != null) {
+        final bytes = await image.readAsBytes();
         setState(() {
           draft.receiptPath = image.path;
           draft.receiptName = image.name;
+          draft.receiptBytes = bytes;
+          draft.receiptContentType = 'image/jpeg';
         });
       }
     } on PlatformException catch (error) {
@@ -2312,14 +2431,24 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
     try {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const ['jpg', 'jpeg', 'png', 'pdf'],
+        allowedExtensions: const ['jpg', 'jpeg', 'png'],
       );
       final file = result.isEmpty ? null : result.first;
       if (mounted && file != null) {
+        final extension = file.extension?.toLowerCase();
+        final bytes = await file.readAsBytes();
         setState(() {
           draft.receiptPath = file.path;
           draft.receiptName = file.name;
+          draft.receiptBytes = bytes;
+          draft.receiptContentType = extension == 'png'
+              ? 'image/png'
+              : 'image/jpeg';
         });
+      } else if (mounted && file != null) {
+        setState(
+          () => _validationError = 'Could not read the selected receipt.',
+        );
       }
     } on PlatformException catch (error) {
       if (mounted) {
@@ -2332,6 +2461,13 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
   }
 
   Future<void> _setNoExpenses(bool value) async {
+    if (value && _drafts.any((draft) => draft.submittedClaim != null)) {
+      setState(
+        () => _validationError =
+            'Submitted expense claims cannot be withdrawn from this form.',
+      );
+      return;
+    }
     if (value && _drafts.any((draft) => draft.hasInput)) {
       final clear = await showDialog<bool>(
         context: context,
@@ -2377,6 +2513,13 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
   }
 
   void _removeExpense(_ExpenseDraft draft) {
+    if (draft.submittedClaim != null) {
+      setState(
+        () => _validationError =
+            'Submitted expense claims cannot be removed from this form.',
+      );
+      return;
+    }
     setState(() {
       _drafts.remove(draft);
       draft.dispose();
@@ -2384,7 +2527,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
     });
   }
 
-  void _submitExpense() {
+  Future<void> _submitExpense() async {
     if (_expenseType == null) {
       setState(() => _validationError = 'Choose OPEX or CAPEX first.');
       return;
@@ -2413,27 +2556,75 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
         );
         return;
       }
+      if (draft.receiptBytes == null ||
+          draft.receiptName == null ||
+          draft.receiptContentType == null) {
+        setState(
+          () => _validationError =
+              'Attach a JPG or PNG receipt for each expense.',
+        );
+        return;
+      }
     }
-    final submittedAt = DateTime.now();
-    final entries = _drafts
-        .map((draft) {
-          return _ExpenseEntry(
-            id: '${widget.employeeId}-${submittedAt.microsecondsSinceEpoch}-${_drafts.indexOf(draft)}',
+    setState(() {
+      _isSubmitting = true;
+      _validationError = null;
+    });
+    final entries = <_ExpenseEntry>[];
+    try {
+      for (final draft in _drafts) {
+        final amount = double.parse(draft.amountController.text.trim());
+        final claim = draft.submittedClaim;
+        if (claim == null) {
+          final saved = await widget.expenseService.submit(
+            amount: amount,
+            expenseType: _expenseType!.name.toUpperCase(),
+            category: draft.category!,
+            expenseDate: widget.attendanceDate.toIso8601String().substring(
+              0,
+              10,
+            ),
+            receiptName: draft.receiptName!,
+            receiptContentType: draft.receiptContentType!,
+            receiptBytes: draft.receiptBytes!,
+            description: [
+              draft.siteController.text.trim(),
+              draft.notesController.text.trim(),
+            ].where((value) => value.isNotEmpty).join(' · '),
+          );
+          draft.submittedClaim = saved;
+        }
+        final submitted = draft.submittedClaim!;
+        entries.add(
+          _ExpenseEntry(
+            id: submitted.id,
             employeeId: widget.employeeId,
             attendanceRecordId: widget.attendanceRecordId,
             attendanceDate: widget.attendanceDate,
             expenseType: _expenseType!,
             siteName: draft.siteController.text.trim(),
-            amountPkr: double.parse(draft.amountController.text.trim()),
-            category: draft.category!,
+            amountPkr: submitted.amount,
+            category: submitted.category,
             notes: draft.notesController.text.trim(),
             receiptPath: draft.receiptPath,
             receiptName: draft.receiptName,
-            submittedAt: submittedAt,
-          );
-        })
-        .toList(growable: false);
-    Navigator.pop(context, _CheckoutSubmission(expenses: entries));
+            submittedAt: submitted.submittedAt,
+          ),
+        );
+      }
+      if (mounted) {
+        Navigator.pop(context, _CheckoutSubmission(expenses: entries));
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(
+          () => _validationError =
+              'Expense submission failed. Saved entries will not be sent twice. ${error.message}',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   @override
@@ -2655,8 +2846,8 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Expense entries will be retained on this device only until '
-                  'an expense service is connected.',
+                  'A receipt is required. Submitted expenses are stored '
+                  'securely and sent to an administrator for review.',
                   style: TextStyle(
                     color: AppColors.white.withValues(alpha: 0.48),
                     fontSize: 10,
@@ -2686,12 +2877,16 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
               ],
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: _noExpenses ? null : _submitExpense,
+                onPressed: _noExpenses || _isSubmitting ? null : _submitExpense,
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primaryPurple,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                 ),
-                child: const Text('Submit Expenses & Check Out'),
+                child: Text(
+                  _isSubmitting
+                      ? 'Submitting Expenses…'
+                      : 'Submit Expenses & Check Out',
+                ),
               ),
               const SizedBox(height: 8),
               OutlinedButton(
@@ -2886,7 +3081,7 @@ class _ExpenseEntryCard extends StatelessWidget {
               TextButton.icon(
                 onPressed: onPickFile,
                 icon: const Icon(Icons.attach_file_rounded, size: 17),
-                label: const Text('Image / PDF'),
+                label: const Text('JPG / PNG Receipt'),
               ),
             ],
           ),
@@ -2961,6 +3156,9 @@ class _ExpenseDraft {
   String? category;
   String? receiptPath;
   String? receiptName;
+  Uint8List? receiptBytes;
+  String? receiptContentType;
+  ExpenseClaim? submittedClaim;
   bool isEditing = true;
 
   bool get hasInput =>

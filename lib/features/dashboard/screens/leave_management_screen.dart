@@ -5,7 +5,7 @@ import '../../auth/models/auth_session.dart';
 import '../models/leave_management_data.dart';
 import '../services/leave_management_service.dart';
 
-enum _LeaveSection { mine, team, approvals }
+enum _LeaveSection { mine, team, approvals, policy }
 
 enum _StatusFilter { all, pending, approved, rejected, cancelled }
 
@@ -15,11 +15,15 @@ class LeaveManagementScreen extends StatefulWidget {
     required this.session,
     this.service = const UnconfiguredLeaveManagementService(),
     this.showBackButton = false,
+    this.reviewScope = LeaveReviewScope.all,
+    this.initialPolicyTab = false,
   });
 
   final AuthSession session;
   final LeaveManagementService service;
   final bool showBackButton;
+  final LeaveReviewScope reviewScope;
+  final bool initialPolicyTab;
 
   @override
   State<LeaveManagementScreen> createState() => _LeaveManagementScreenState();
@@ -34,11 +38,24 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
   bool _isRefreshing = false;
 
   bool get _canAccessPrivilegedSections =>
-      widget.session.user.role == UserRole.gmAdministrator;
+      widget.session.user.role == UserRole.gmAdministrator ||
+      widget.session.user.role == UserRole.ceoSuperAdmin;
+
+  bool get _canManagePolicy =>
+      widget.session.user.role == UserRole.ceoSuperAdmin;
+
+  bool get _canApplyForLeave =>
+      widget.session.user.role != UserRole.ceoSuperAdmin;
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialPolicyTab && _canManagePolicy) {
+      _section = _LeaveSection.policy;
+    } else if (widget.session.user.role == UserRole.gmAdministrator ||
+        widget.session.user.role == UserRole.ceoSuperAdmin) {
+      _section = _LeaveSection.approvals;
+    }
     _overviewStream = _watch();
   }
 
@@ -114,6 +131,15 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
           (_typeFilter == null || application.type == _typeFilter);
     }).toList()..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
   }
+
+  bool _matchesReviewScope(String? role) => switch (widget.reviewScope) {
+    LeaveReviewScope.all => true,
+    LeaveReviewScope.employees => role == 'Employee' || role == 'Manager',
+    LeaveReviewScope.staff =>
+      role == 'Tentative Sheet Admin' ||
+          role == 'Store Keeper' ||
+          role == 'GM Admin',
+  };
 
   Future<void> _openDetails(
     LeaveApplication application,
@@ -216,6 +242,35 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
     }
   }
 
+  Future<void> _savePolicy({
+    required Map<LeaveType, double> annualEntitlements,
+    required Iterable<DateTime> holidays,
+    required bool active,
+    Iterable<DateTime> gazettedHolidays = const [],
+    Iterable<DateTime>? companyHolidays,
+  }) async {
+    try {
+      await widget.service.savePolicy(
+        annualEntitlements: annualEntitlements,
+        holidays: holidays,
+        active: active,
+        gazettedHolidays: gazettedHolidays,
+        companyHolidays: companyHolidays,
+      );
+      if (!mounted) return;
+      await _refresh();
+      if (mounted) {
+        _showMessage(
+          active
+              ? 'Leave policy activated.'
+              : 'Leave policy saved as inactive.',
+        );
+      }
+    } on LeaveManagementServiceException catch (error) {
+      if (mounted) _showMessage(error.message);
+    }
+  }
+
   Future<String?> _askRejectionReason() async {
     final controller = TextEditingController();
     String? validationError;
@@ -285,82 +340,100 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<LeaveManagementOverview>(
-      stream: _overviewStream,
-      builder: (context, snapshot) {
-        final overview = snapshot.data;
-        final canViewTeam =
-            _canAccessPrivilegedSections &&
-            (overview?.canViewTeamLeaves ?? false);
-        final canApprove =
-            _canAccessPrivilegedSections &&
-            (overview?.canApproveLeaves ?? false);
-        final sections = <_LeaveSection>[
-          _LeaveSection.mine,
-          if (canViewTeam) _LeaveSection.team,
-          if (canApprove) _LeaveSection.approvals,
-        ];
-        if (!sections.contains(_section)) _section = _LeaveSection.mine;
+    return Material(
+      color: AppColors.black,
+      child: StreamBuilder<LeaveManagementOverview>(
+        stream: _overviewStream,
+        builder: (context, snapshot) {
+          final overview = snapshot.data;
+          final canViewTeam =
+              _canAccessPrivilegedSections &&
+              (overview?.canViewTeamLeaves ?? false);
+          final canApprove =
+              _canAccessPrivilegedSections &&
+              (overview?.canApproveLeaves ?? false);
+          final sections = <_LeaveSection>[
+            if (_canApplyForLeave) _LeaveSection.mine,
+            if (canViewTeam) _LeaveSection.team,
+            if (canApprove) _LeaveSection.approvals,
+            if (_canManagePolicy) _LeaveSection.policy,
+          ];
+          if (sections.isEmpty) sections.add(_LeaveSection.mine);
+          if (!sections.contains(_section)) _section = _LeaveSection.mine;
 
-        return Column(
-          children: [
-            _LeaveHeader(
-              year: _year,
-              isRefreshing: _isRefreshing,
-              hasTypeFilter: _typeFilter != null,
-              showBackButton: widget.showBackButton,
-              onBack: () => Navigator.of(context).pop(),
-              onRefresh: _refresh,
-              onFilter: _showTypeFilter,
-            ),
-            if (sections.length > 1)
-              _SectionSelector(
-                selected: _section,
-                sections: sections,
-                onSelected: (section) => setState(() => _section = section),
-              ),
-            Expanded(
-              child: RefreshIndicator(
-                color: AppColors.primaryPurple,
+          return Column(
+            children: [
+              _LeaveHeader(
+                year: _year,
+                isRefreshing: _isRefreshing,
+                hasTypeFilter: _typeFilter != null,
+                showBackButton: widget.showBackButton,
+                onBack: () => Navigator.of(context).pop(),
                 onRefresh: _refresh,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
-                  children: [
-                    if (snapshot.connectionState == ConnectionState.waiting &&
-                        overview == null)
-                      const _LoadingLeaveContent()
-                    else if (snapshot.hasError && overview == null)
-                      _LeaveUnavailableCard(
-                        message:
-                            snapshot.error
-                                is LeaveManagementServiceUnavailableException
-                            ? (snapshot.error
-                                      as LeaveManagementServiceUnavailableException)
-                                  .message
-                            : 'Leave information could not be loaded. '
-                                  '${snapshot.error}',
-                        onRetry: _refresh,
-                      )
-                    else if (overview != null) ...[
-                      _LeaveBalancesSection(balances: overview.balances),
-                      const SizedBox(height: 17),
-                      switch (_section) {
-                        _LeaveSection.mine => _myLeavesSection(overview),
-                        _LeaveSection.team => _teamLeavesSection(overview),
-                        _LeaveSection.approvals => _approvalsSection(overview),
-                      },
+                onFilter: _showTypeFilter,
+              ),
+              if (sections.length > 1)
+                _SectionSelector(
+                  selected: _section,
+                  sections: sections,
+                  onSelected: (section) => setState(() => _section = section),
+                ),
+              Expanded(
+                child: RefreshIndicator(
+                  color: AppColors.primaryPurple,
+                  onRefresh: _refresh,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+                    children: [
+                      if (snapshot.connectionState == ConnectionState.waiting &&
+                          overview == null)
+                        const _LoadingLeaveContent()
+                      else if (snapshot.hasError && overview == null)
+                        _LeaveUnavailableCard(
+                          message:
+                              snapshot.error
+                                  is LeaveManagementServiceUnavailableException
+                              ? (snapshot.error
+                                        as LeaveManagementServiceUnavailableException)
+                                    .message
+                              : 'Leave information could not be loaded. '
+                                    '${snapshot.error}',
+                          onRetry: _refresh,
+                        )
+                      else if (overview != null) ...[
+                        if (overview.policy?.isActive == true &&
+                            (widget.session.user.role == UserRole.employee ||
+                                widget.session.user.role ==
+                                    UserRole.manager)) ...[
+                          _LeaveBalancesSection(balances: overview.balances),
+                          const SizedBox(height: 17),
+                        ] else ...[
+                          _LeavePolicyNotice(policy: overview.policy),
+                          const SizedBox(height: 17),
+                        ],
+                        switch (_section) {
+                          _LeaveSection.mine => _myLeavesSection(overview),
+                          _LeaveSection.team => _teamLeavesSection(overview),
+                          _LeaveSection.approvals => _approvalsSection(
+                            overview,
+                          ),
+                          _LeaveSection.policy => _LeavePolicyEditor(
+                            policy: overview.policy,
+                            onSave: _savePolicy,
+                          ),
+                        },
+                      ],
+                      const SizedBox(height: 18),
                     ],
-                    const SizedBox(height: 18),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            if (widget.session.user.role == UserRole.employee ||
-                widget.session.user.role == UserRole.manager)
-              _ApplyLeaveBottomButton(onPressed: () => _applyLeave(overview)),
-          ],
-        );
-      },
+              if (_canApplyForLeave)
+                _ApplyLeaveBottomButton(onPressed: () => _applyLeave(overview)),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -423,14 +496,17 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
         icon: Icons.lock_outline_rounded,
       );
     }
-    if (overview.teamLeaves.isEmpty) {
+    final visibleLeaves = overview.teamLeaves
+        .where((leave) => _matchesReviewScope(leave.department))
+        .toList();
+    if (visibleLeaves.isEmpty) {
       return const _EmptyLeaveState(
         title: 'No team leave records',
         message: 'There are no team leave records for this period.',
         icon: Icons.groups_outlined,
       );
     }
-    final sorted = [...overview.teamLeaves]
+    final sorted = [...visibleLeaves]
       ..sort((a, b) => a.fromDate.compareTo(b.fromDate));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -463,7 +539,11 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
     }
     final pending =
         overview.approvalRequests
-            .where((application) => application.status == LeaveStatus.pending)
+            .where(
+              (application) =>
+                  application.status == LeaveStatus.pending &&
+                  _matchesReviewScope(application.employeeRole),
+            )
             .toList()
           ..sort((a, b) => a.submittedAt.compareTo(b.submittedAt));
     return Column(
@@ -670,11 +750,271 @@ class _SectionSelector extends StatelessWidget {
   );
 }
 
+class _LeavePolicyNotice extends StatelessWidget {
+  const _LeavePolicyNotice({required this.policy});
+
+  final LeavePolicy? policy;
+
+  @override
+  Widget build(BuildContext context) {
+    final isActive = policy?.isActive == true;
+    final isConfigured = policy != null;
+    return Card(
+      color: isActive ? const Color(0xFF1E382B) : const Color(0xFF3A2D1D),
+      child: ListTile(
+        leading: Icon(
+          isActive ? Icons.check_circle_outline : Icons.info_outline_rounded,
+          color: isActive ? const Color(0xFF7FE0A0) : const Color(0xFFFFBD67),
+        ),
+        title: Text(
+          isActive
+              ? 'Leave policy active'
+              : isConfigured
+              ? 'Leave policy inactive'
+              : 'Leave policy not configured',
+        ),
+        subtitle: Text(
+          isActive
+              ? 'Company leave applications use the active policy settings.'
+              : isConfigured
+              ? 'Saved policy settings are not active. The CEO can activate '
+                    'them from the Policy section.'
+              : 'CL, SL, and EOL balances will not be calculated and those '
+                    'applications cannot be submitted until the CEO activates '
+                    'the policy.',
+        ),
+      ),
+    );
+  }
+}
+
+class _LeavePolicyEditor extends StatefulWidget {
+  const _LeavePolicyEditor({required this.policy, required this.onSave});
+
+  final LeavePolicy? policy;
+  final Future<void> Function({
+    required Map<LeaveType, double> annualEntitlements,
+    required Iterable<DateTime> holidays,
+    required bool active,
+    Iterable<DateTime> gazettedHolidays,
+    Iterable<DateTime> companyHolidays,
+  })
+  onSave;
+
+  @override
+  State<_LeavePolicyEditor> createState() => _LeavePolicyEditorState();
+}
+
+class _LeavePolicyEditorState extends State<_LeavePolicyEditor> {
+  final _formKey = GlobalKey<FormState>();
+  late final _controllers = {
+    LeaveType.casual: _controllerFor(LeaveType.casual),
+    LeaveType.sick: _controllerFor(LeaveType.sick),
+    LeaveType.extraordinary: _controllerFor(LeaveType.extraordinary),
+  };
+  late bool _active = widget.policy?.isActive ?? false;
+  late final _companyHolidaysController = TextEditingController(
+    text:
+        (widget.policy?.companyHolidays.toList() ??
+                widget.policy?.holidays.toList() ??
+                [])
+            .map(_dateKey)
+            .toList()
+            .join('\n'),
+  );
+  late final _gazettedHolidaysController = TextEditingController(
+    text: (widget.policy?.gazettedHolidays.toList() ?? [])
+        .map(_dateKey)
+        .toList()
+        .join('\n'),
+  );
+  String? _holidayCategoryError;
+  bool _isSaving = false;
+
+  TextEditingController _controllerFor(LeaveType type) => TextEditingController(
+    text: widget.policy?.annualEntitlements[type]?.toString() ?? '',
+  );
+
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    _companyHolidaysController.dispose();
+    _gazettedHolidaysController.dispose();
+    super.dispose();
+  }
+
+  String? _validateEntitlement(String? value) {
+    final parsed = double.tryParse(value?.trim() ?? '');
+    if (parsed == null || !parsed.isFinite || parsed < 0) {
+      return 'Enter a non-negative number of days.';
+    }
+    return null;
+  }
+
+  List<DateTime> _holidayDates(TextEditingController controller) => controller
+      .text
+      .split(RegExp(r'[\s,;]+'))
+      .where((value) => value.isNotEmpty)
+      .map(DateTime.parse)
+      .toList(growable: false);
+
+  String? _validateHolidays(String? value) {
+    final dates = (value ?? '')
+        .split(RegExp(r'[\s,;]+'))
+        .where((date) => date.isNotEmpty)
+        .toList();
+    if (dates.length > 500) return 'Enter no more than 500 holiday dates.';
+    final parsedDates = <String>{};
+    for (final date in dates) {
+      final parsed = DateTime.tryParse(date);
+      if (parsed == null || _dateKey(parsed) != date) {
+        return 'Use valid dates in YYYY-MM-DD format.';
+      }
+      if (!parsedDates.add(date)) return 'Remove duplicate holiday dates.';
+    }
+    return null;
+  }
+
+  Future<void> _save() async {
+    if (_isSaving || !_formKey.currentState!.validate()) return;
+    final companyHolidays = _holidayDates(_companyHolidaysController);
+    final gazettedHolidays = _holidayDates(_gazettedHolidaysController);
+    if (companyHolidays
+        .toSet()
+        .intersection(gazettedHolidays.toSet())
+        .isNotEmpty) {
+      setState(
+        () => _holidayCategoryError =
+            'A holiday date cannot be both company and gazetted.',
+      );
+      return;
+    }
+    setState(() => _holidayCategoryError = null);
+    final entitlements = {
+      for (final entry in _controllers.entries)
+        entry.key: double.parse(entry.value.text.trim()),
+    };
+    setState(() => _isSaving = true);
+    try {
+      await widget.onSave(
+        annualEntitlements: entitlements,
+        holidays: {...companyHolidays, ...gazettedHolidays},
+        active: _active,
+        companyHolidays: companyHolidays,
+        gazettedHolidays: gazettedHolidays,
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Form(
+    key: _formKey,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('CEO Leave Policy', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 6),
+        const Text(
+          'Configure annual entitlements. No day limits are assumed. '
+          'Balances use approved leave only; unused days do not carry over.',
+        ),
+        const SizedBox(height: 16),
+        for (final type in const [
+          LeaveType.casual,
+          LeaveType.sick,
+          LeaveType.extraordinary,
+        ]) ...[
+          TextFormField(
+            controller: _controllers[type],
+            decoration: InputDecoration(
+              labelText: '${type.label} annual days',
+              suffixText: 'days',
+            ),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            validator: _validateEntitlement,
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextFormField(
+          controller: _companyHolidaysController,
+          minLines: 2,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            labelText: 'Company holiday dates',
+            hintText: 'YYYY-MM-DD, one date per line',
+            helperText:
+                'Weekends and these holiday dates still count as leave days.',
+            alignLabelWithHint: true,
+          ),
+          validator: _validateHolidays,
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _gazettedHolidaysController,
+          minLines: 2,
+          maxLines: 6,
+          decoration: const InputDecoration(
+            labelText: 'Gazetted holiday dates',
+            hintText: 'YYYY-MM-DD, one date per line',
+            helperText:
+                'Excluded from automatic LWP generation; approved leave still '
+                'uses consecutive calendar days.',
+            alignLabelWithHint: true,
+          ),
+          validator: _validateHolidays,
+        ),
+        if (_holidayCategoryError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _holidayCategoryError!,
+              style: const TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Activate leave policy'),
+          subtitle: Text(
+            _active
+                ? 'Employees can apply against these configured balances.'
+                : 'Annual leave balances remain unavailable while inactive.',
+          ),
+          value: _active,
+          onChanged: _isSaving
+              ? null
+              : (value) => setState(() => _active = value),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: _isSaving ? null : _save,
+          icon: _isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined),
+          label: Text(_active ? 'Save and activate' : 'Save inactive policy'),
+        ),
+      ],
+    ),
+  );
+}
+
 class _LeaveBalancesSection extends StatelessWidget {
   const _LeaveBalancesSection({required this.balances});
   final List<LeaveBalance> balances;
 
-  static const _types = LeaveType.values;
+  static const _types = [
+    LeaveType.casual,
+    LeaveType.sick,
+    LeaveType.extraordinary,
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -1295,6 +1635,7 @@ class _LeaveApplicationForm extends StatefulWidget {
 class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
   final _reasonController = TextEditingController();
   final Map<String, LeaveDayPart> _dayParts = {};
+  final int _year = DateTime.now().year;
   LeaveType _type = LeaveType.casual;
   DateTime? _fromDate;
   DateTime? _toDate;
@@ -1333,9 +1674,6 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     );
   }
 
-  bool _isChargeable(DateTime date) =>
-      widget.policy?.isChargeableDay(date) ?? true;
-
   LeaveDayPart _partFor(DateTime date) =>
       _dayParts[_dateKey(date)] ?? LeaveDayPart.fullDay;
 
@@ -1343,11 +1681,7 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     for (final date in _dates)
       LeaveDayBreakdown(
         date: date,
-        part: _type == LeaveType.shortTime
-            ? null
-            : _isChargeable(date)
-            ? _partFor(date)
-            : null,
+        part: _type == LeaveType.shortTime ? null : _partFor(date),
       ),
   ];
 
@@ -1457,7 +1791,8 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       return 'The to date must be on or after the from date.';
     }
     if (_type == LeaveType.shortTime) {
-      if (_fromDate!.weekday == DateTime.sunday ||
+      if ((widget.policy?.nonWorkingWeekdays.contains(_fromDate!.weekday) ??
+              _fromDate!.weekday == DateTime.sunday) ||
           (widget.policy?.holidays.contains(_dateOnly(_fromDate!)) ?? false)) {
         return 'STL can only be requested on a scheduled working day.';
       }
@@ -1470,16 +1805,27 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
         return 'STL must be within 9:00 AM–6:00 PM and end after it starts.';
       }
     } else if (_dates.isEmpty || _totalDays <= 0) {
-      return 'Select at least one chargeable leave day.';
+      return 'Select at least one leave day.';
+    } else if (_dates.length > 5) {
+      return 'Continuous leave cannot exceed 5 calendar days.';
     }
     if (_reasonController.text.trim().isEmpty) {
       return 'Enter a reason for your leave application.';
     }
-    if (_type != LeaveType.shortTime && _balance == null) {
-      return 'Your available balance is not configured. '
-          'The application cannot be validated or submitted.';
+    if (_type != LeaveType.shortTime && widget.policy?.isActive != true) {
+      return 'Leave policy not configured. Contact the CEO Super Admin.';
     }
-    if (_type != LeaveType.shortTime && _totalDays > _balance!.availableDays) {
+    if (_type != LeaveType.shortTime && _balance == null) {
+      return 'Your available balance is unavailable. Try refreshing.';
+    }
+    final requestYears = _breakdown
+        .where((day) => day.requestedDays > 0)
+        .map((day) => day.date.year)
+        .toSet();
+    if (_type != LeaveType.shortTime &&
+        requestYears.length == 1 &&
+        requestYears.single == _year &&
+        _totalDays > _balance!.availableDays) {
       return 'Requested days exceed the available ${_type.label.toLowerCase()} balance.';
     }
     if (_hasOverlap(_breakdown)) {
@@ -1734,7 +2080,6 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                           ),
                           itemBuilder: (context, index) {
                             final date = _dates[index];
-                            final chargeable = _isChargeable(date);
                             return Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
@@ -1755,16 +2100,6 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                                             fontWeight: FontWeight.w600,
                                           ),
                                         ),
-                                        if (!chargeable)
-                                          Text(
-                                            'Excluded by leave policy',
-                                            style: TextStyle(
-                                              color: AppColors.white.withValues(
-                                                alpha: 0.45,
-                                              ),
-                                              fontSize: 9,
-                                            ),
-                                          ),
                                       ],
                                     ),
                                   ),
@@ -1783,7 +2118,7 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                                         fontWeight: FontWeight.w600,
                                       ),
                                     )
-                                  else if (chargeable)
+                                  else
                                     DropdownButton<LeaveDayPart>(
                                       value: _partFor(date),
                                       underline: const SizedBox.shrink(),
@@ -1808,16 +2143,6 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                                           );
                                         }
                                       },
-                                    )
-                                  else
-                                    Text(
-                                      'Non-working',
-                                      style: TextStyle(
-                                        color: AppColors.white.withValues(
-                                          alpha: 0.42,
-                                        ),
-                                        fontSize: 9,
-                                      ),
                                     ),
                                 ],
                               ),
@@ -1829,8 +2154,8 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                           _type != LeaveType.shortTime) ...[
                         const SizedBox(height: 7),
                         Text(
-                          'Leave policy is unavailable. This day total is '
-                          'indicative until company working-day rules load.',
+                          'Leave policy is unavailable. You can review the '
+                          'calendar-day total, but cannot apply until it loads.',
                           style: TextStyle(
                             color: AppColors.white.withValues(alpha: 0.47),
                             fontSize: 10,
@@ -2361,6 +2686,7 @@ String _sectionLabel(_LeaveSection section) => switch (section) {
   _LeaveSection.mine => 'My Leaves',
   _LeaveSection.team => 'Team Leaves',
   _LeaveSection.approvals => 'Leave Approvals',
+  _LeaveSection.policy => 'Policy',
 };
 
 extension on _StatusFilter {

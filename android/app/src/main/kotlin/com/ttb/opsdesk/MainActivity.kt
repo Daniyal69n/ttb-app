@@ -7,7 +7,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,10 +23,35 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val DAILY_SHEET_CHANNEL = "com.ttb.opsdesk/daily_sheet_files"
+        private const val DEVICE_IDENTITY_CHANNEL = "com.ttb.opsdesk/device_identity"
+        private const val DEVICE_KEY_ALIAS = "ttb_opsdesk_device_signing_key"
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            DEVICE_IDENTITY_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "publicKey" -> result.success(devicePublicKey())
+                    "signChallenge" -> {
+                        val challenge = call.argument<String>("challenge")
+                            ?: throw IllegalArgumentException("The device challenge is missing.")
+                        result.success(signDeviceChallenge(challenge))
+                    }
+
+                    else -> result.notImplemented()
+                }
+            } catch (error: Exception) {
+                result.error(
+                    "device_identity_failed",
+                    error.message ?: "Secure device identity is unavailable.",
+                    null,
+                )
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             DAILY_SHEET_CHANNEL,
@@ -57,6 +90,48 @@ class MainActivity : FlutterActivity() {
                 )
             }
         }
+    }
+
+    private fun loadDeviceKeyEntry(): KeyStore.PrivateKeyEntry {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            "Secure device binding requires Android 6.0 or later."
+        }
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = keyStore.getEntry(DEVICE_KEY_ALIAS, null)
+        if (existing is KeyStore.PrivateKeyEntry) return existing
+
+        val generator = KeyPairGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_EC,
+            "AndroidKeyStore",
+        )
+        generator.initialize(
+            KeyGenParameterSpec.Builder(
+                DEVICE_KEY_ALIAS,
+                KeyProperties.PURPOSE_SIGN,
+            )
+                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setUserAuthenticationRequired(false)
+                .build(),
+        )
+        generator.generateKeyPair()
+        return keyStore.getEntry(DEVICE_KEY_ALIAS, null) as? KeyStore.PrivateKeyEntry
+            ?: throw IllegalStateException("Android did not create a secure device key.")
+    }
+
+    private fun devicePublicKey(): String {
+        val entry = loadDeviceKeyEntry()
+        return Base64.encodeToString(entry.certificate.publicKey.encoded, Base64.NO_WRAP)
+    }
+
+    private fun signDeviceChallenge(challenge: String): String {
+        require(challenge.matches(Regex("^[a-f0-9]{64}$"))) {
+            "The device challenge is invalid."
+        }
+        val signature = Signature.getInstance("SHA256withECDSA")
+        signature.initSign(loadDeviceKeyEntry().privateKey)
+        signature.update(challenge.toByteArray(StandardCharsets.UTF_8))
+        return Base64.encodeToString(signature.sign(), Base64.NO_WRAP)
     }
 
     private fun savePdfToDownloads(fileName: String, bytes: ByteArray): Uri {

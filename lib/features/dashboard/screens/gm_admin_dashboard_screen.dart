@@ -4,9 +4,11 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../auth/screens/security_approval_dashboard_screen.dart';
 import '../../auth/models/auth_session.dart';
+import '../models/leave_management_data.dart';
 import '../services/leave_management_service.dart';
 import 'attendance_oversight_screen.dart';
-import 'leave_governance_screen.dart';
+import 'leave_governance_screen.dart' show LeaveGovernanceScope;
+import 'leave_management_screen.dart';
 
 class GmAdminDashboardScreen extends StatelessWidget {
   const GmAdminDashboardScreen({
@@ -73,6 +75,33 @@ class GmAdminDashboardScreen extends StatelessWidget {
             ).pushNamed(AppRoutes.storeManagement, arguments: session),
           ),
           const SizedBox(height: 12),
+          _GmFeatureCard(
+            icon: Icons.assignment_outlined,
+            title: 'Daily Work Reports',
+            subtitle: 'Submit your report and review assigned staff reports',
+            onTap: () => Navigator.of(
+              context,
+            ).pushNamed(AppRoutes.dailyWorkReports, arguments: session),
+          ),
+          const SizedBox(height: 12),
+          _GmFeatureCard(
+            icon: Icons.receipt_long_outlined,
+            title: 'Expense Claims',
+            subtitle: 'Review employee receipts and claim decisions',
+            onTap: () => Navigator.of(
+              context,
+            ).pushNamed(AppRoutes.expenseManagement, arguments: session),
+          ),
+          const SizedBox(height: 12),
+          _GmFeatureCard(
+            icon: Icons.notifications_none_rounded,
+            title: 'Notifications',
+            subtitle: 'Review account, leave, and device updates',
+            onTap: () => Navigator.of(
+              context,
+            ).pushNamed(AppRoutes.notifications, arguments: session),
+          ),
+          const SizedBox(height: 12),
           for (final item in _securityItems) ...[
             _GmFeatureCard(
               icon: item.icon,
@@ -136,7 +165,16 @@ class GmAdminDashboardScreen extends StatelessWidget {
   void _openLeave(BuildContext context, LeaveGovernanceScope scope) =>
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => LeaveGovernanceScreen(session: session, scope: scope),
+          builder: (_) => LeaveManagementScreen(
+            session: session,
+            service: leaveService,
+            showBackButton: true,
+            reviewScope: switch (scope) {
+              LeaveGovernanceScope.all => LeaveReviewScope.all,
+              LeaveGovernanceScope.employees => LeaveReviewScope.employees,
+              LeaveGovernanceScope.staff => LeaveReviewScope.staff,
+            },
+          ),
         ),
       );
 }
@@ -248,9 +286,8 @@ class _GmBackendNotice extends StatelessWidget {
       border: Border.all(color: const Color(0x66FFB454)),
     ),
     child: const Text(
-      'Preview only: attendance and leave changes stay in this device memory. '
-      'No shared backend, employee-wide synchronization, or protected audit '
-      'storage is implemented.',
+      'Attendance and leave records are loaded from the server. GPS is '
+      'captured only when staff check in or out.',
       style: TextStyle(color: Color(0xFFFFD18B), fontSize: 12),
     ),
   );

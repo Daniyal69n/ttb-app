@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/network/api_client.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/employee_location.dart';
+import '../services/api_attendance_oversight_service.dart';
+import '../services/api_attendance_service.dart';
 import '../services/attendance_preview_data.dart';
 import '../services/geolocator_location_service.dart';
 import '../services/location_service.dart';
@@ -16,22 +19,29 @@ class StaffAttendanceScreen extends StatefulWidget {
     required this.session,
     this.locationService = const GeolocatorLocationService(),
     this.placeLookupService = const OfflinePlaceLookupService(),
+    this.attendanceService = const ApiAttendanceService(),
+    this.historyService = const ApiAttendanceOversightService(),
   });
 
   final AuthSession session;
   final LocationService locationService;
   final PlaceLookupService placeLookupService;
+  final StaffAttendanceService attendanceService;
+  final AttendanceOversightService historyService;
 
   @override
   State<StaffAttendanceScreen> createState() => _StaffAttendanceScreenState();
 }
 
 class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> {
-  final _data = AttendancePreviewData.instance;
+  List<AttendancePreviewRecord> _records = const [];
   late DateTime _visibleMonth;
   DateTime? _selectedDate;
   Timer? _timer;
   bool _isCapturing = false;
+  bool _isLoading = true;
+  String? _loadError;
+  AttendancePreviewRecord? _todayAttendance;
 
   bool get _hasStaffRole => {
     UserRole.gmAdministrator,
@@ -45,6 +55,7 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> {
     final now = DateTime.now();
     _visibleMonth = DateTime(now.year, now.month);
     _selectedDate = DateTime(now.year, now.month, now.day);
+    if (_hasStaffRole) unawaited(_loadMonth());
     _timer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -54,6 +65,62 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadMonth() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _loadError = null;
+      });
+    }
+    try {
+      final result = await widget.historyService.fetchMonth(
+        _visibleMonth,
+        employeeId: widget.session.user.id,
+      );
+      final now = DateTime.now();
+      final currentMonth = DateTime(now.year, now.month);
+      final todayResult = _sameMonth(_visibleMonth, currentMonth)
+          ? result
+          : await widget.historyService.fetchMonth(
+              currentMonth,
+              employeeId: widget.session.user.id,
+            );
+      if (!mounted) return;
+      setState(() {
+        _records = result.records
+            .where((record) => record.userId == widget.session.user.id)
+            .toList(growable: false);
+        final todayRecords =
+            todayResult.records
+                .where(
+                  (record) =>
+                      record.userId == widget.session.user.id &&
+                      _sameDay(record.date, now) &&
+                      !record.isLwp &&
+                      !record.isSample,
+                )
+                .toList()
+              ..sort((a, b) => a.checkInAt!.compareTo(b.checkInAt!));
+        _todayAttendance = todayRecords.isEmpty ? null : todayRecords.last;
+        _isLoading = false;
+      });
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _loadError = error.message;
+          _isLoading = false;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loadError = 'Unable to load attendance: $error';
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   Future<({EmployeeLocation location, String? address})>
@@ -91,7 +158,7 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> {
 
   Future<void> _recordAttendance({required bool checkOut}) async {
     if (_isCapturing) return;
-    final current = _data.todayFor(widget.session.user.id);
+    final current = _todayAttendance;
     if (checkOut &&
         (current?.checkInAt == null || current?.checkOutAt != null)) {
       return;
@@ -106,26 +173,45 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> {
       final capture = await _captureLocation();
       if (!mounted) return;
       if (checkOut) {
-        _data.checkOut(
-          record: current!,
+        await widget.attendanceService.checkOut(
           location: capture.location,
           address: capture.address,
         );
-        setState(() => _selectedDate = _dateOnly(capture.location.capturedAt));
-        _showMessage('Check-out recorded with a fresh GPS location.');
+        if (!mounted) return;
+        setState(() {
+          _visibleMonth = DateTime(
+            capture.location.capturedAt.year,
+            capture.location.capturedAt.month,
+          );
+          _selectedDate = _dateOnly(capture.location.capturedAt);
+        });
+        await _loadMonth();
+        _showMessage('Check-out saved to your attendance record.');
       } else {
-        _data.checkIn(
-          user: widget.session.user,
+        await widget.attendanceService.checkIn(
           location: capture.location,
+          sessionType: 'Normal',
           address: capture.address,
         );
-        setState(() => _selectedDate = _dateOnly(capture.location.capturedAt));
-        _showMessage('Check-in recorded with a fresh GPS location.');
+        if (!mounted) return;
+        setState(() {
+          _visibleMonth = DateTime(
+            capture.location.capturedAt.year,
+            capture.location.capturedAt.month,
+          );
+          _selectedDate = _dateOnly(capture.location.capturedAt);
+        });
+        await _loadMonth();
+        _showMessage('Check-in saved to your attendance record.');
       }
     } on LocationAccessException catch (error) {
       _showMessage(error.message);
     } on StateError catch (error) {
       _showMessage(error.message);
+    } on ApiException catch (error) {
+      _showMessage(error.message);
+    } catch (error) {
+      _showMessage('Unable to record attendance: $error');
     } finally {
       if (mounted) setState(() => _isCapturing = false);
     }
@@ -150,99 +236,95 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> {
         ),
       );
     }
-    return AnimatedBuilder(
-      animation: _data,
-      builder: (context, _) {
-        final records =
-            _data.records
-                .where(
-                  (record) =>
-                      record.userId == widget.session.user.id &&
-                      !record.isSample &&
-                      !record.isLwp,
-                )
-                .toList()
-              ..sort((a, b) => b.date.compareTo(a.date));
-        final today = _data.todayFor(widget.session.user.id);
-        final selected = _selectedDate ?? DateTime.now();
-        final selectedRecords = records
-            .where((record) => _sameDay(record.date, selected))
-            .toList();
-        return Scaffold(
-          backgroundColor: AppColors.black,
-          appBar: AppBar(
-            title: const Text('My Attendance'),
-            backgroundColor: AppColors.darkSurface,
-            actions: [
-              IconButton(
-                tooltip: 'Sign out',
-                onPressed: () => Navigator.of(
-                  context,
-                ).pushNamedAndRemoveUntil('/login', (_) => false),
-                icon: const Icon(Icons.logout_rounded),
-              ),
-            ],
+    final records =
+        _records.where((record) => !record.isLwp && !record.isSample).toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+    final today = _todayAttendance;
+    final selected = _selectedDate ?? DateTime.now();
+    final selectedRecords = records
+        .where((record) => _sameDay(record.date, selected))
+        .toList();
+    return Scaffold(
+      backgroundColor: AppColors.black,
+      appBar: AppBar(
+        title: const Text('My Attendance'),
+        backgroundColor: AppColors.darkSurface,
+        actions: [
+          IconButton(
+            tooltip: 'Refresh attendance',
+            onPressed: _isLoading ? null : _loadMonth,
+            icon: const Icon(Icons.refresh),
           ),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              const _AttendancePreviewBanner(),
-              const SizedBox(height: 12),
-              _TodayAttendanceCard(
-                record: today,
-                workingDuration: today?.workingDuration ?? Duration.zero,
-                isBusy: _isCapturing,
-                onCheckIn: () => _recordAttendance(checkOut: false),
-                onCheckOut: () => _recordAttendance(checkOut: true),
-              ),
-              const SizedBox(height: 14),
-              _MonthCalendar(
-                month: _visibleMonth,
-                records: records,
-                selectedDate: selected,
-                onPrevious: () => setState(
-                  () => _visibleMonth = DateTime(
-                    _visibleMonth.year,
-                    _visibleMonth.month - 1,
-                  ),
-                ),
-                onNext: () => setState(
-                  () => _visibleMonth = DateTime(
-                    _visibleMonth.year,
-                    _visibleMonth.month + 1,
-                  ),
-                ),
-                onSelect: (date) => setState(() => _selectedDate = date),
-              ),
-              const SizedBox(height: 14),
-              _HistoryDetails(
-                date: selected,
-                records: selectedRecords,
-                clock: DateTime.now(),
-              ),
-              const SizedBox(height: 14),
-              const _LocationPrivacyNote(),
-              const SizedBox(height: 18),
-              const Text(
-                'Attendance History',
-                style: TextStyle(
-                  color: AppColors.white,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (records.isEmpty)
-                const _EmptyAttendance(
-                  message:
-                      'No attendance sessions recorded on this device yet.',
-                ),
-              for (final record in records) _HistoryRecordTile(record: record),
-            ],
+          IconButton(
+            tooltip: 'Sign out',
+            onPressed: () => Navigator.of(
+              context,
+            ).pushNamedAndRemoveUntil('/login', (_) => false),
+            icon: const Icon(Icons.logout_rounded),
           ),
-        );
-      },
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_loadError != null)
+            _AttendanceLoadError(message: _loadError!, onRetry: _loadMonth),
+          if (_loadError == null) const _AttendanceSyncNotice(),
+          const SizedBox(height: 12),
+          _TodayAttendanceCard(
+            record: today,
+            workingDuration: today?.workingDuration ?? Duration.zero,
+            isBusy: _isCapturing,
+            onCheckIn: () => _recordAttendance(checkOut: false),
+            onCheckOut: () => _recordAttendance(checkOut: true),
+          ),
+          const SizedBox(height: 14),
+          _MonthCalendar(
+            month: _visibleMonth,
+            records: records,
+            selectedDate: selected,
+            onPrevious: () => _moveMonth(-1),
+            onNext: () => _moveMonth(1),
+            onSelect: (date) => setState(() => _selectedDate = date),
+          ),
+          const SizedBox(height: 14),
+          _HistoryDetails(
+            date: selected,
+            records: selectedRecords,
+            clock: DateTime.now(),
+          ),
+          const SizedBox(height: 14),
+          const _LocationPrivacyNote(),
+          const SizedBox(height: 18),
+          const Text(
+            'Attendance History',
+            style: TextStyle(
+              color: AppColors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (_isLoading && records.isEmpty)
+            const Center(child: CircularProgressIndicator())
+          else if (records.isEmpty)
+            const _EmptyAttendance(
+              message: 'No attendance sessions recorded for this month.',
+            ),
+          for (final record in records) _HistoryRecordTile(record: record),
+        ],
+      ),
     );
+  }
+
+  void _moveMonth(int offset) {
+    setState(() {
+      _visibleMonth = DateTime(
+        _visibleMonth.year,
+        _visibleMonth.month + offset,
+      );
+    });
+    unawaited(_loadMonth());
   }
 }
 
@@ -721,27 +803,48 @@ class _HistoryRecordTile extends StatelessWidget {
   );
 }
 
-class _AttendancePreviewBanner extends StatelessWidget {
-  const _AttendancePreviewBanner();
+class _AttendanceSyncNotice extends StatelessWidget {
+  const _AttendanceSyncNotice();
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(11),
     decoration: BoxDecoration(
-      color: const Color(0xFF30213C),
+      color: const Color(0xFF1F332B),
       borderRadius: BorderRadius.circular(12),
     ),
     child: const Row(
       children: [
-        Icon(Icons.info_outline, color: Color(0xFFBD83F2), size: 18),
+        Icon(Icons.cloud_done_outlined, color: Color(0xFF63D69A), size: 18),
         SizedBox(width: 8),
         Expanded(
           child: Text(
-            'Preview only · attendance entries are stored temporarily on this device.',
+            'Attendance is saved to the company server. GPS is captured only when you check in or out.',
             style: TextStyle(color: AppColors.white, fontSize: 11),
           ),
         ),
       ],
+    ),
+  );
+}
+
+class _AttendanceLoadError extends StatelessWidget {
+  const _AttendanceLoadError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: AppColors.darkSurface,
+    child: ListTile(
+      leading: const Icon(Icons.cloud_off_outlined, color: Color(0xFFFFB454)),
+      title: Text(message, style: const TextStyle(color: AppColors.white)),
+      trailing: IconButton(
+        tooltip: 'Retry',
+        onPressed: onRetry,
+        icon: const Icon(Icons.refresh),
+      ),
     ),
   );
 }
@@ -777,6 +880,9 @@ class _EmptyAttendance extends StatelessWidget {
 }
 
 DateTime _dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
+
+bool _sameMonth(DateTime first, DateTime second) =>
+    first.year == second.year && first.month == second.month;
 
 bool _sameDay(DateTime first, DateTime second) =>
     first.year == second.year &&

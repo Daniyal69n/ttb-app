@@ -52,6 +52,7 @@ class TentativeSheetDocument {
     this.publishedAt,
     this.createdByAdminId,
     this.revision = 1,
+    this.pdfUrl,
   });
 
   final String id;
@@ -67,6 +68,7 @@ class TentativeSheetDocument {
   final DateTime? publishedAt;
   final String? createdByAdminId;
   final int revision;
+  final String? pdfUrl;
 }
 
 List<TentativeSheetColumn> defaultTentativeSheetColumns() => const [

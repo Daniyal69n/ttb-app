@@ -143,8 +143,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView).first, const Offset(0, -900));
-    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Store Management'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Store Management'));
     await tester.pumpAndSettle();
 
