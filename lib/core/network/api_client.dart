@@ -1,18 +1,20 @@
+import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../navigation/app_navigator.dart';
 
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(this.message, {this.statusCode, this.code});
 
   final String message;
   final int? statusCode;
+  final String? code;
 
   @override
   String toString() => message;
@@ -46,86 +48,51 @@ class ApiClient {
   ApiClient({
     String? baseUrl,
     ApiTokenStore? tokenStore,
+    http.Client? client,
     void Function()? onSessionExpired,
   }) : _tokenStore = tokenStore ?? const _SecureApiTokenStore(),
+       _client = client ?? http.Client(),
        _onSessionExpired = onSessionExpired ?? returnToLogin,
        baseUrl =
            baseUrl ??
-           const String.fromEnvironment(
-             'API_BASE_URL',
-             defaultValue: 'http://10.0.2.2:5000',
-           );
+           (const String.fromEnvironment('API_BASE_URL').isNotEmpty
+               ? const String.fromEnvironment('API_BASE_URL')
+               : kIsWeb
+               ? 'https://passionate-delight-production-51f35a6d.up.railway.app'
+               : 'http://10.0.2.2:5000');
 
   static final ApiClient instance = ApiClient();
   final ApiTokenStore _tokenStore;
+  final http.Client _client;
   final void Function() _onSessionExpired;
   final String baseUrl;
   Future<void>? _refreshFuture;
 
-  String get platform => switch (defaultTargetPlatform) {
-    TargetPlatform.android => 'android',
-    TargetPlatform.iOS => 'ios',
-    _ => 'web',
-  };
+  String get platform {
+    if (kIsWeb) return 'web';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'android',
+      TargetPlatform.iOS => 'ios',
+      _ => 'unsupported',
+    };
+  }
 
-  String get deviceModel => 'TTB OpsDesk ${defaultTargetPlatform.name}';
+  String get deviceModel => kIsWeb
+      ? 'TTB OpsDesk browser ${defaultTargetPlatform.name}'
+      : 'TTB OpsDesk ${defaultTargetPlatform.name}';
 
   Future<Map<String, dynamic>> post(
     String path,
     Map<String, dynamic> body, {
     bool authenticated = false,
     bool retrying = false,
-  }) async {
-    final uri = Uri.parse('$baseUrl/api$path');
-    final client = HttpClient();
-    try {
-      final request = await client.postUrl(uri);
-      request.headers.contentType = ContentType.json;
-      if (authenticated) {
-        final token = await _readToken('ttb_access_token');
-        if (token == null) {
-          throw const ApiException(
-            'Session expired. Sign in again.',
-            statusCode: 401,
-          );
-        }
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      request.write(jsonEncode(body));
-      final response = await request.close();
-      final text = await response.transform(utf8.decoder).join();
-      final decoded = text.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(text) as Map<String, dynamic>;
-      if (response.statusCode == 401 && authenticated && !retrying) {
-        await _refreshSession();
-        return post(path, body, authenticated: true, retrying: true);
-      }
-      if (authenticated && _mustEndSession(response.statusCode, decoded)) {
-        await _endSession();
-        throw const ApiException(
-          'Account access changed. Sign in again.',
-          statusCode: 401,
-        );
-      }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        final error = decoded['error'];
-        throw ApiException(
-          error is Map
-              ? (error['message'] as String? ?? 'Request failed')
-              : 'Request failed',
-          statusCode: response.statusCode,
-        );
-      }
-      return decoded;
-    } on SocketException catch (_) {
-      throw const ApiException(
-        'Unable to reach TTB OpsDesk. Check the server and network.',
-      );
-    } finally {
-      client.close(force: true);
-    }
-  }
+  }) => _request(
+    'POST',
+    path,
+    body: body,
+    authenticated: authenticated,
+    retrying: retrying,
+  );
 
   Future<Map<String, dynamic>> postMultipart(
     String path, {
@@ -136,255 +103,161 @@ class ApiClient {
     required List<int> bytes,
     bool authenticated = false,
     bool retrying = false,
-  }) async {
-    final uri = Uri.parse('$baseUrl/api$path');
-    final client = HttpClient();
-    try {
-      final request = await client.postUrl(uri);
-      final boundary =
-          'opsdesk-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
-      request.headers.contentType = ContentType(
-        'multipart',
-        'form-data',
-        parameters: {'boundary': boundary},
-      );
-      if (authenticated) {
-        final token = await _readToken('ttb_access_token');
-        if (token == null) {
-          throw const ApiException(
-            'Session expired. Sign in again.',
-            statusCode: 401,
-          );
-        }
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      for (final entry in fields.entries) {
-        request.write('--$boundary\r\n');
-        request.write(
-          'Content-Disposition: form-data; name="${entry.key}"\r\n\r\n',
-        );
-        request.write('${entry.value}\r\n');
-      }
-      final safeFileName = fileName.replaceAll(RegExp(r'["\r\n]'), '_');
-      request.write('--$boundary\r\n');
-      request.write(
-        'Content-Disposition: form-data; name="$fileField"; '
-        'filename="$safeFileName"\r\n',
-      );
-      request.write('Content-Type: $contentType\r\n\r\n');
-      request.add(bytes);
-      request.write('\r\n--$boundary--\r\n');
-
-      final response = await request.close();
-      final text = await response.transform(utf8.decoder).join();
-      final decoded = text.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(text) as Map<String, dynamic>;
-      if (response.statusCode == 401 && authenticated && !retrying) {
-        await _refreshSession();
-        return postMultipart(
-          path,
-          fields: fields,
-          fileField: fileField,
-          fileName: fileName,
-          contentType: contentType,
-          bytes: bytes,
-          authenticated: true,
-          retrying: true,
-        );
-      }
-      if (authenticated && _mustEndSession(response.statusCode, decoded)) {
-        await _endSession();
-        throw const ApiException(
-          'Account access changed. Sign in again.',
-          statusCode: 401,
-        );
-      }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        final error = decoded['error'];
-        throw ApiException(
-          error is Map
-              ? (error['message'] as String? ?? 'Request failed')
-              : 'Request failed',
-          statusCode: response.statusCode,
-        );
-      }
-      return decoded;
-    } on SocketException catch (_) {
-      throw const ApiException(
-        'Unable to reach TTB OpsDesk. Check the server and network.',
-      );
-    } finally {
-      client.close(force: true);
-    }
-  }
+  }) => _request(
+    'POST',
+    path,
+    fields: fields,
+    fileField: fileField,
+    fileName: fileName,
+    contentType: contentType,
+    bytes: bytes,
+    authenticated: authenticated,
+    retrying: retrying,
+  );
 
   Future<Map<String, dynamic>> patch(
     String path,
     Map<String, dynamic> body, {
     bool authenticated = false,
     bool retrying = false,
-  }) async {
-    final uri = Uri.parse('$baseUrl/api$path');
-    final client = HttpClient();
-    try {
-      final request = await client.patchUrl(uri);
-      request.headers.contentType = ContentType.json;
-      if (authenticated) {
-        final token = await _readToken('ttb_access_token');
-        if (token == null) {
-          throw const ApiException(
-            'Session expired. Sign in again.',
-            statusCode: 401,
-          );
-        }
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      request.write(jsonEncode(body));
-      final response = await request.close();
-      final text = await response.transform(utf8.decoder).join();
-      final decoded = text.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(text) as Map<String, dynamic>;
-      if (response.statusCode == 401 && authenticated && !retrying) {
-        await _refreshSession();
-        return patch(path, body, authenticated: true, retrying: true);
-      }
-      if (authenticated && _mustEndSession(response.statusCode, decoded)) {
-        await _endSession();
-        throw const ApiException(
-          'Account access changed. Sign in again.',
-          statusCode: 401,
-        );
-      }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        final error = decoded['error'];
-        throw ApiException(
-          error is Map
-              ? (error['message'] as String? ?? 'Request failed')
-              : 'Request failed',
-          statusCode: response.statusCode,
-        );
-      }
-      return decoded;
-    } on SocketException catch (_) {
-      throw const ApiException(
-        'Unable to reach TTB OpsDesk. Check the server and network.',
-      );
-    } finally {
-      client.close(force: true);
-    }
-  }
+  }) => _request(
+    'PATCH',
+    path,
+    body: body,
+    authenticated: authenticated,
+    retrying: retrying,
+  );
 
   Future<Map<String, dynamic>> put(
     String path,
     Map<String, dynamic> body, {
     bool authenticated = false,
     bool retrying = false,
-  }) async {
-    final uri = Uri.parse('$baseUrl/api$path');
-    final client = HttpClient();
-    try {
-      final request = await client.putUrl(uri);
-      request.headers.contentType = ContentType.json;
-      if (authenticated) {
-        final token = await _readToken('ttb_access_token');
-        if (token == null) {
-          throw const ApiException(
-            'Session expired. Sign in again.',
-            statusCode: 401,
-          );
-        }
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      request.write(jsonEncode(body));
-      final response = await request.close();
-      final text = await response.transform(utf8.decoder).join();
-      final decoded = text.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(text) as Map<String, dynamic>;
-      if (response.statusCode == 401 && authenticated && !retrying) {
-        await _refreshSession();
-        return put(path, body, authenticated: true, retrying: true);
-      }
-      if (authenticated && _mustEndSession(response.statusCode, decoded)) {
-        await _endSession();
-        throw const ApiException(
-          'Account access changed. Sign in again.',
-          statusCode: 401,
-        );
-      }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        final error = decoded['error'];
-        throw ApiException(
-          error is Map
-              ? (error['message'] as String? ?? 'Request failed')
-              : 'Request failed',
-          statusCode: response.statusCode,
-        );
-      }
-      return decoded;
-    } on SocketException catch (_) {
-      throw const ApiException(
-        'Unable to reach TTB OpsDesk. Check the server and network.',
-      );
-    } finally {
-      client.close(force: true);
-    }
-  }
+  }) => _request(
+    'PUT',
+    path,
+    body: body,
+    authenticated: authenticated,
+    retrying: retrying,
+  );
 
   Future<Map<String, dynamic>> get(
     String path, {
     bool authenticated = true,
     bool retrying = false,
+  }) => _request(
+    'GET',
+    path,
+    authenticated: authenticated,
+    retrying: retrying,
+  );
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic> body = const {},
+    Map<String, String>? fields,
+    String? fileField,
+    String? fileName,
+    String? contentType,
+    List<int>? bytes,
+    required bool authenticated,
+    bool retrying = false,
   }) async {
     final uri = Uri.parse('$baseUrl/api$path');
-    final client = HttpClient();
-    try {
-      final request = await client.getUrl(uri);
-      if (authenticated) {
-        final token = await _readToken('ttb_access_token');
-        if (token == null) {
-          throw const ApiException(
-            'Session expired. Sign in again.',
-            statusCode: 401,
-          );
-        }
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+    late final http.BaseRequest request;
+    if (fileField != null) {
+      if (fileName == null || contentType == null || bytes == null) {
+        throw const ApiException('Multipart request data is incomplete.');
       }
-      final response = await request.close();
-      final text = await response.transform(utf8.decoder).join();
-      final decoded = text.isEmpty
-          ? <String, dynamic>{}
-          : jsonDecode(text) as Map<String, dynamic>;
-      if (response.statusCode == 401 && authenticated && !retrying) {
-        await _refreshSession();
-        return get(path, authenticated: true, retrying: true);
-      }
-      if (authenticated && _mustEndSession(response.statusCode, decoded)) {
-        await _endSession();
+      final multipartRequest = http.MultipartRequest(method, uri)
+        ..fields.addAll(fields ?? const {});
+      multipartRequest.files.add(
+        http.MultipartFile.fromBytes(
+          fileField,
+          bytes,
+          filename: fileName,
+          contentType: MediaType.parse(contentType),
+        ),
+      );
+      request = multipartRequest;
+    } else {
+      request = http.Request(method, uri)
+        ..headers['content-type'] = 'application/json'
+        ..body = jsonEncode(body);
+    }
+
+    if (authenticated) {
+      final token = await _readToken('ttb_access_token');
+      if (token == null) {
         throw const ApiException(
-          'Account access changed. Sign in again.',
+          'Session expired. Sign in again.',
           statusCode: 401,
         );
       }
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        final error = decoded['error'];
-        throw ApiException(
-          error is Map
-              ? (error['message'] as String? ?? 'Request failed')
-              : 'Request failed',
-          statusCode: response.statusCode,
-        );
-      }
-      return decoded;
-    } on SocketException catch (_) {
+      request.headers['authorization'] = 'Bearer $token';
+    }
+
+    late final http.Response response;
+    try {
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      response = await http.Response.fromStream(streamed);
+    } on http.ClientException {
       throw const ApiException(
         'Unable to reach TTB OpsDesk. Check the server and network.',
       );
-    } finally {
-      client.close(force: true);
+    } on TimeoutException {
+      throw const ApiException('TTB OpsDesk did not respond in time.');
     }
+
+    final decoded = _decodeResponse(response.body);
+    if (response.statusCode == 401 && authenticated && !retrying) {
+      await _refreshSession();
+      return _request(
+        method,
+        path,
+        body: body,
+        fields: fields,
+        fileField: fileField,
+        fileName: fileName,
+        contentType: contentType,
+        bytes: bytes,
+        authenticated: true,
+        retrying: true,
+      );
+    }
+    if (authenticated && _mustEndSession(response.statusCode, decoded)) {
+      await _endSession();
+      throw const ApiException(
+        'Account access changed. Sign in again.',
+        statusCode: 401,
+      );
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final error = decoded['error'];
+      throw ApiException(
+        error is Map
+            ? (error['message'] as String? ?? 'Request failed')
+            : 'Request failed',
+        statusCode: response.statusCode,
+        code: error is Map ? error['code'] as String? : null,
+      );
+    }
+    return decoded;
+  }
+
+  Map<String, dynamic> _decodeResponse(String text) {
+    if (text.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(text);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } on FormatException {
+      throw const ApiException('The server returned an invalid response.');
+    }
+    throw const ApiException('The server returned an invalid response.');
   }
 
   Future<void> saveTokens(String accessToken, String refreshToken) async {
@@ -397,12 +270,12 @@ class ApiClient {
       } on ApiException {
         throw const ApiException(
           'Secure storage failed and the partial session could not be cleared. '
-          'Your Android device identity was preserved.',
+          'Your device identity was preserved.',
         );
       }
       throw const ApiException(
-        'The session could not be saved securely. Sign in again; your Android '
-        'device identity was preserved.',
+        'The session could not be saved securely. Sign in again; your device '
+        'identity was preserved.',
       );
     }
   }
@@ -472,8 +345,8 @@ class ApiClient {
     }
     if (deletionFailure != null) {
       throw const ApiException(
-        'Saved session data could not be cleared. Your Android device '
-        'identity was preserved.',
+        'Saved session data could not be cleared. Your device identity '
+        'was preserved.',
       );
     }
   }
@@ -486,14 +359,14 @@ class ApiClient {
         await clearTokens();
       } on ApiException {
         throw const ApiException(
-          'Saved session data could not be decrypted or cleared. Your Android '
-          'device identity was preserved.',
+          'Saved session data could not be decrypted or cleared. Your device '
+          'identity was preserved.',
           statusCode: 401,
         );
       }
       throw const ApiException(
         'Saved session data could not be decrypted. Sign in again; your '
-        'Android device identity was preserved.',
+        'device identity was preserved.',
         statusCode: 401,
       );
     }

@@ -11,6 +11,7 @@ import {
   RegisteredDevice, StockTransaction, TentativeSheet, TentativeSheetVersion, User,
 } from "../models/core.js";
 import { attendanceRestoreQuery } from "../services/attendance.js";
+import { canAddCEODevice, canDecideDeviceRequest } from "../services/devicePolicy.js";
 import { calendarDaysBetween, leaveDaysForApplications, leaveDaysForYear } from "../services/leaveDuration.js";
 import { pakistanDateKey } from "../utils/date.js";
 import { fail, ok } from "../utils/http.js";
@@ -18,6 +19,16 @@ import { fail, ok } from "../utils/http.js";
 export const operationsRoutes = Router();
 cloudinary.config(env.cloudinary);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+class DevicePolicyError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
 const leavePolicyForClient = (policy: any | null, includeDraft = false) => ({
   active: policy?.active === true,
   annualEntitlements: policy && (policy.active || includeDraft)
@@ -41,44 +52,203 @@ operationsRoutes.get("/devices/pending", requireAuth, requireRoles("CEO Super Ad
       populate: { path: "replacementOf", select: "deviceModel platform status createdAt" },
     })
     .sort({ createdAt: -1 });
-  return ok(res, requests);
+  const eligibleRequests = requests.filter((request) => {
+    const user = request.user as unknown as { _id: mongoose.Types.ObjectId; role: string };
+    if (req.auth!.role === "GM Admin") {
+      return user.role !== "CEO Super Admin" && !user._id.equals(req.auth!.userId);
+    }
+    return true;
+  });
+  return ok(res, eligibleRequests);
+});
+
+operationsRoutes.get("/devices/active", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
+  const devices = await RegisteredDevice.find({ user: req.auth!.userId, status: "Active" })
+    .select("deviceModel platform createdAt")
+    .sort({ createdAt: 1 })
+    .lean();
+  return ok(res, devices.map((device) => ({
+    ...device,
+    isCurrent: String(device._id) === String(req.auth!.deviceId),
+  })));
+});
+
+operationsRoutes.post("/devices/:deviceId/revoke", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.deviceId)) {
+    return fail(res, 400, "Device ID is invalid", "VALIDATION_ERROR");
+  }
+  if (String(req.params.deviceId) === String(req.auth!.deviceId)) {
+    return fail(res, 409, "You cannot remove the device currently in use", "CURRENT_DEVICE_REQUIRED");
+  }
+
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await User.updateOne(
+        { _id: req.auth!.userId },
+        { $inc: { devicePolicyVersion: 1 } },
+        { session },
+      );
+      const device = await RegisteredDevice.findOneAndUpdate(
+        { _id: req.params.deviceId, user: req.auth!.userId, status: "Active" },
+        { $set: { status: "Revoked", revokedAt: new Date() }, $unset: { refreshTokenHash: 1 } },
+        { new: true, session },
+      );
+      if (!device) {
+        throw new DevicePolicyError("Active device not found", 404, "NOT_FOUND");
+      }
+      await AuditLog.create([{
+        user: req.auth!.userId,
+        role: req.auth!.role,
+        action: "CEO_DEVICE_REVOKED",
+        targetRecord: device._id.toString(),
+        previousValue: { status: "Active" },
+        newValue: { status: "Revoked", platform: device.platform, deviceModel: device.deviceModel },
+        device: req.auth!.deviceId,
+      }], { session });
+      await Notification.create([{
+        recipient: req.auth!.userId,
+        type: "DEVICE_REVOKED",
+        title: "Device removed",
+        message: `The ${device.deviceModel} device was removed from your CEO account.`,
+      }], { session });
+    });
+  } catch (error) {
+    if (error instanceof DevicePolicyError) {
+      return fail(res, error.statusCode, error.message, error.code);
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+  return ok(res, { revoked: true, deviceId: req.params.deviceId });
 });
 
 operationsRoutes.post("/devices/:requestId/decision", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (req, res) => {
   const parsed = z.object({ decision: z.enum(["Approved", "Rejected"]), reason: z.string().optional() }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Decision is invalid", "VALIDATION_ERROR");
-  const request = await DeviceBindingRequest.findOne({ _id: req.params.requestId, status: "Pending" }).populate("user");
-  if (!request) return fail(res, 409, "Device request already finalized", "CONFLICT");
-  const user = await User.findById(request.user);
-  if (!user) return fail(res, 404, "User not found", "NOT_FOUND");
-  if (user._id.equals(req.auth!.userId)) return fail(res, 403, "You cannot decide your own device request", "FORBIDDEN");
-  if (user.role === "GM Admin" && req.auth!.role !== "CEO Super Admin") return fail(res, 403, "GM Admin devices require CEO approval", "FORBIDDEN");
-  const device = await RegisteredDevice.findById(request.device);
-  if (!device) return fail(res, 404, "Device not found", "NOT_FOUND");
-  const finalized = await DeviceBindingRequest.findOneAndUpdate(
-    { _id: request._id, status: "Pending" },
-    { $set: { status: parsed.data.decision, approver: req.auth!.userId, reason: parsed.data.reason, decidedAt: new Date() } },
-    { new: true },
-  );
-  if (!finalized) return fail(res, 409, "Device request already finalized", "CONFLICT");
-  if (parsed.data.decision === "Approved") {
-    await RegisteredDevice.updateMany({ user: user._id, status: "Active" }, { status: "Revoked", revokedAt: new Date() });
-    await RegisteredDevice.findByIdAndUpdate(device._id, { status: "Active", approvedBy: req.auth!.userId });
-  } else {
-    await RegisteredDevice.findByIdAndUpdate(device._id, { status: "Rejected" });
+  if (!mongoose.isValidObjectId(req.params.requestId)) {
+    return fail(res, 400, "Device request ID is invalid", "VALIDATION_ERROR");
   }
-  await AuditLog.create({
-    user: req.auth!.userId, role: req.auth!.role, action: `DEVICE_${parsed.data.decision.toUpperCase()}`,
-    targetRecord: request._id.toString(), previousValue: { status: "Pending" },
-    newValue: {
-      status: finalized.status,
-      platform: device.platform,
-      deviceModel: device.deviceModel,
-    },
-    reason: parsed.data.reason, device: req.auth!.deviceId,
-  });
-  await Notification.create({ recipient: user._id, type: `DEVICE_${parsed.data.decision.toUpperCase()}`, title: `Device ${parsed.data.decision.toLowerCase()}`, message: parsed.data.reason || `Your device request was ${parsed.data.decision.toLowerCase()}.` });
-  return ok(res, { id: finalized._id, status: finalized.status });
+  const session = await mongoose.startSession();
+  let result: { id: mongoose.Types.ObjectId; status: string } | undefined;
+  try {
+    await session.withTransaction(async () => {
+      const request = await DeviceBindingRequest.findOne({
+        _id: req.params.requestId,
+        status: "Pending",
+      }).session(session);
+      if (!request) {
+        throw new DevicePolicyError("Device request already finalized", 409, "CONFLICT");
+      }
+      const user = await User.findById(request.user).session(session);
+      if (!user) throw new DevicePolicyError("User not found", 404, "NOT_FOUND");
+      const device = await RegisteredDevice.findById(request.device).session(session);
+      if (!device || device.status !== "Pending") {
+        throw new DevicePolicyError("Pending device not found", 404, "NOT_FOUND");
+      }
+      if (!canDecideDeviceRequest({
+        actorUserId: String(req.auth!.userId),
+        actorRole: req.auth!.role,
+        actorDeviceId: String(req.auth!.deviceId),
+        targetUserId: String(user._id),
+        targetRole: user.role,
+        targetDeviceId: String(device._id),
+      })) {
+        throw new DevicePolicyError(
+          "Only an active CEO device may decide its own different pending device request.",
+          403,
+          "FORBIDDEN",
+        );
+      }
+
+      if (parsed.data.decision === "Approved") {
+        await User.updateOne(
+          { _id: user._id },
+          { $inc: { devicePolicyVersion: 1 } },
+          { session },
+        );
+        if (user.role === "CEO Super Admin") {
+          const activeCount = await RegisteredDevice.countDocuments({
+            user: user._id,
+            status: "Active",
+          }).session(session);
+          if (!canAddCEODevice(activeCount)) {
+            throw new DevicePolicyError(
+              "Five CEO devices are already active. Remove an existing device before approving another.",
+              409,
+              "DEVICE_LIMIT_REACHED",
+            );
+          }
+        } else {
+          await RegisteredDevice.updateMany(
+            { user: user._id, status: "Active" },
+            { $set: { status: "Revoked", revokedAt: new Date() }, $unset: { refreshTokenHash: 1 } },
+            { session },
+          );
+        }
+      }
+
+      const finalized = await DeviceBindingRequest.findOneAndUpdate(
+        { _id: request._id, status: "Pending" },
+        {
+          $set: {
+            status: parsed.data.decision,
+            approver: req.auth!.userId,
+            reason: parsed.data.reason,
+            decidedAt: new Date(),
+          },
+        },
+        { new: true, session },
+      );
+      if (!finalized) {
+        throw new DevicePolicyError("Device request already finalized", 409, "CONFLICT");
+      }
+
+      if (parsed.data.decision === "Approved") {
+        await RegisteredDevice.findByIdAndUpdate(
+          device._id,
+          { $set: { status: "Active", approvedBy: req.auth!.userId } },
+          { session },
+        );
+      } else {
+        await RegisteredDevice.findByIdAndUpdate(
+          device._id,
+          { $set: { status: "Rejected" } },
+          { session },
+        );
+      }
+      await AuditLog.create([{
+        user: req.auth!.userId,
+        role: req.auth!.role,
+        action: `DEVICE_${parsed.data.decision.toUpperCase()}`,
+        targetRecord: request._id.toString(),
+        previousValue: { status: "Pending" },
+        newValue: {
+          status: finalized.status,
+          platform: device.platform,
+          deviceModel: device.deviceModel,
+        },
+        reason: parsed.data.reason,
+        device: req.auth!.deviceId,
+      }], { session });
+      await Notification.create([{
+        recipient: user._id,
+        type: `DEVICE_${parsed.data.decision.toUpperCase()}`,
+        title: `Device ${parsed.data.decision.toLowerCase()}`,
+        message: parsed.data.reason || `Your device request was ${parsed.data.decision.toLowerCase()}.`,
+      }], { session });
+      result = { id: finalized._id, status: finalized.status };
+    });
+  } catch (error) {
+    if (error instanceof DevicePolicyError) {
+      return fail(res, error.statusCode, error.message, error.code);
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+  return ok(res, result);
 });
 
 operationsRoutes.post("/attendance/check-in", requireAuth, async (req, res) => {

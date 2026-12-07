@@ -218,6 +218,102 @@ void main() {
     );
   });
 
+  test('CEO additional-device approval keeps existing CEO devices active', () async {
+    final service = PreviewSecurityApprovalService();
+    final ceo = _user(UserRole.ceoSuperAdmin, 'debug-demo-ceo');
+    final originalDevices = await service.activeDevicesFor(ceo);
+    final request = await service.submitDeviceBinding(
+      user: ceo,
+      device: const DeviceIdentity(
+        registrationId: 'ceo-additional-device',
+        model: 'CEO laptop browser',
+        androidVersion: 'web',
+      ),
+    );
+
+    expect(request.isAdditional, isTrue);
+    expect(request.previousDevice, isNull);
+    expect(
+      await service.decideDeviceRequest(
+        requestId: request.id,
+        actor: ceo,
+        approve: true,
+      ),
+      isTrue,
+    );
+    expect(
+      originalDevices.single.status,
+      RegisteredDeviceStatus.active,
+    );
+    expect((await service.activeDevicesFor(ceo)).length, 2);
+  });
+
+  testWidgets('CEO can see actions for their own pending device request', (
+    tester,
+  ) async {
+    final service = PreviewSecurityApprovalService();
+    final ceo = _user(UserRole.ceoSuperAdmin, 'debug-demo-ceo');
+    final request = await service.submitDeviceBinding(
+      user: ceo,
+      device: const DeviceIdentity(
+        registrationId: 'ceo-dashboard-browser',
+        model: 'CEO laptop browser',
+        androidVersion: 'web',
+      ),
+    );
+    final visibleRequests = await service.deviceRequestsFor(ceo);
+    expect(visibleRequests, contains(request));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: SecurityApprovalDashboardScreen(
+          session: _session(UserRole.ceoSuperAdmin, 'debug-demo-ceo'),
+          securityService: service,
+          initialTab: SecurityApprovalTab.devices,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ListView), findsOneWidget);
+    for (var attempt = 0;
+        attempt < 8 &&
+            find.textContaining('Additional CEO device').evaluate().isEmpty;
+        attempt++) {
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('Additional CEO device'), findsOneWidget);
+    final ownRequestCard = find.ancestor(
+      of: find.textContaining('Additional CEO device'),
+      matching: find.byType(Card),
+    );
+    expect(
+      find.descendant(
+        of: ownRequestCard,
+        matching: find.text('Approve Device'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: ownRequestCard, matching: find.text('Reject')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(
+        of: ownRequestCard,
+        matching: find.text('Approve Device'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Approve request?'), findsOneWidget);
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    expect((await service.activeDevicesFor(ceo)).length, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('public registration is employee-only', (
     tester,
   ) async {

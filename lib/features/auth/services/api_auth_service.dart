@@ -3,6 +3,7 @@ import '../models/auth_session.dart';
 import 'auth_service.dart';
 import 'device_identity_factory.dart';
 import 'device_identity_service.dart';
+import 'web_device_identity_service.dart';
 
 class ApiAuthService implements AuthService {
   const ApiAuthService({
@@ -73,6 +74,13 @@ class ApiAuthService implements AuthService {
   }) async {
     try {
       final identityService = deviceIdentityService;
+      if (identityService is WebDeviceIdentityService) {
+        return await _signInWithPasskey(
+          identityService,
+          identifier: identifier,
+          password: password,
+        );
+      }
       final publicKey = await identityService.publicKey();
       final challengeResponse = await ApiClient.instance.post(
         '/auth/device/challenge',
@@ -96,21 +104,121 @@ class ApiAuthService implements AuthService {
         'deviceModel': ApiClient.instance.deviceModel,
         'platform': identityService.platform,
       });
-      final data = response['data'] as Map<String, dynamic>;
-      if (data['deviceEnrollmentRequired'] == true) {
-        throw const AuthException(
-          'Device enrollment request submitted. Awaiting approval.',
-        );
-      }
-      await ApiClient.instance.saveTokens(
-        data['accessToken'] as String,
-        data['refreshToken'] as String,
-      );
-      final user = data['user'] as Map<String, dynamic>;
-      return AuthSession(user: _user(user));
+      return _completeSignIn(response);
     } on ApiException catch (error) {
       throw AuthException(error.message);
     }
+  }
+
+  Future<AuthSession> _signInWithPasskey(
+    WebDeviceIdentityService identityService, {
+    required String identifier,
+    required String password,
+  }) async {
+    final credentialId = await identityService.storedCredentialId();
+    if (credentialId != null) {
+      try {
+        final optionsResponse = await ApiClient.instance.post(
+          '/auth/webauthn/login/options',
+          {
+            'identifier': identifier,
+            'password': password,
+            'credentialId': credentialId,
+          },
+        );
+        final optionsData = _responseData(optionsResponse);
+        if (optionsData['deviceEnrollmentRequired'] == true) {
+          throw const AuthException(
+            'This browser device is awaiting approval.',
+          );
+        }
+        final options = _responseMap(optionsData['options']);
+        final challengeId = optionsData['challengeId'];
+        if (challengeId is! String) {
+          throw const ApiException('The passkey challenge response was invalid.');
+        }
+        final assertion = await identityService.getPasskeyAssertion(options);
+        final response = await ApiClient.instance.post(
+          '/auth/webauthn/login/verify',
+          {
+            'identifier': identifier,
+            'password': password,
+            'challengeId': challengeId,
+            'credential': assertion,
+          },
+        );
+        return _completeSignIn(response);
+      } on ApiException catch (error) {
+        if (error.code != 'WEBAUTHN_CREDENTIAL_NOT_FOUND') rethrow;
+        await identityService.clearCredentialId();
+      }
+    }
+
+    final optionsResponse = await ApiClient.instance.post(
+      '/auth/webauthn/register/options',
+      {'identifier': identifier, 'password': password},
+    );
+    final optionsData = _responseData(optionsResponse);
+    final challengeId = optionsData['challengeId'];
+    if (challengeId is! String) {
+      throw const ApiException('The passkey enrollment response was invalid.');
+    }
+    final options = _responseMap(optionsData['options']);
+    final credential = await identityService.createPasskey(options);
+    final newCredentialId = credential['id'];
+    if (newCredentialId is! String || newCredentialId.isEmpty) {
+      throw const ApiException('The browser did not return a passkey ID.');
+    }
+    await identityService.saveCredentialId(newCredentialId);
+    final response = await ApiClient.instance.post(
+      '/auth/webauthn/register/verify',
+      {
+        'identifier': identifier,
+        'password': password,
+        'challengeId': challengeId,
+        'deviceModel': ApiClient.instance.deviceModel,
+        'credential': credential,
+      },
+    );
+    return _completeSignIn(response);
+  }
+
+  Future<AuthSession> _completeSignIn(
+    Map<String, dynamic> response,
+  ) async {
+    final data = _responseData(response);
+    if (data['deviceEnrollmentRequired'] == true) {
+      throw const AuthException(
+        'Device enrollment request submitted. Awaiting approval.',
+      );
+    }
+    final accessToken = data['accessToken'];
+    final refreshToken = data['refreshToken'];
+    final userData = data['user'];
+    if (accessToken is! String ||
+        refreshToken is! String ||
+        userData is! Map) {
+      throw const ApiException('The sign-in response was invalid.');
+    }
+    await ApiClient.instance.saveTokens(accessToken, refreshToken);
+    return AuthSession(
+      user: _user(Map<String, dynamic>.from(userData)),
+    );
+  }
+
+  Map<String, dynamic> _responseData(Map<String, dynamic> response) {
+    final data = response['data'];
+    if (data is! Map) {
+      throw const ApiException('The authentication response was invalid.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  Map<String, dynamic> _responseMap(Object? value) {
+    if (value is! Map) {
+      throw const ApiException('The passkey options were invalid.');
+    }
+    return Map<String, dynamic>.from(value);
   }
 
   @override

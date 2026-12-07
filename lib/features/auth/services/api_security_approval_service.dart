@@ -126,6 +126,7 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
                     : RegisteredDeviceStatus.active,
                 isPreview: false,
               ),
+        requestType: item['type'] as String? ?? 'Initial',
         status: _decision(item['status'] as String? ?? 'Pending'),
         decidedBy: item['approver']?.toString(),
         decisionAt: item['decidedAt'] == null
@@ -135,6 +136,37 @@ class ApiSecurityApprovalService implements SecurityApprovalService {
         isPreview: false,
       );
     }).toList();
+  }
+
+  @override
+  Future<List<RegisteredDevice>> activeDevicesFor(AuthUser actor) async {
+    if (actor.role != UserRole.ceoSuperAdmin) return const [];
+    final response = await ApiClient.instance.get('/devices/active');
+    final rows = response['data'] as List<dynamic>;
+    return rows.map((row) {
+      final item = row as Map<String, dynamic>;
+      return RegisteredDevice(
+        registrationId: item['_id'] as String,
+        userId: actor.id,
+        model: item['deviceModel'] as String? ?? 'Unknown device',
+        androidVersion: item['platform'] as String? ?? 'unknown',
+        approvedAt: DateTime.parse(item['createdAt'] as String),
+        isCurrentDevice: item['isCurrent'] == true,
+        isPreview: false,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<void> revokeDevice({
+    required String deviceId,
+    required AuthUser actor,
+  }) async {
+    await ApiClient.instance.post(
+      '/devices/$deviceId/revoke',
+      const {},
+      authenticated: true,
+    );
   }
 
   @override

@@ -5,11 +5,20 @@ import mongoose from "mongoose";
 import { randomBytes, randomUUID } from "node:crypto";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+} from "@simplewebauthn/server";
 import { env } from "../config/env.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { AccountApproval, AuditLog, DeviceChallenge, Notification, RegisteredDevice, DeviceBindingRequest, Roles, User } from "../models/core.js";
 import { accessToken, hashPassword, isCurrentAuthVersion, refreshToken, verifyPassword } from "../services/authService.js";
 import { parseDevicePublicKey, verifyDeviceProof } from "../services/deviceProof.js";
+import { canAddCEODevice, deviceRequestType } from "../services/devicePolicy.js";
 import { fail, ok } from "../utils/http.js";
 
 export const authRoutes = Router();
@@ -17,6 +26,7 @@ const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHe
 const deviceChallengeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const registrationLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const bootstrapLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, standardHeaders: true, legacyHeaders: false });
+const webAuthnLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
 
 const registrationSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
@@ -26,6 +36,51 @@ const registrationSchema = z.object({
   password: z.string().min(8).max(128),
   confirmPassword: z.string(),
 }).strict().refine((value) => value.password === value.confirmPassword, { message: "Passwords do not match", path: ["confirmPassword"] });
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isRegistrationResponse(value: unknown): value is RegistrationResponseJSON {
+  if (!isRecord(value) || !isRecord(value.response)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.rawId === "string" &&
+    value.type === "public-key" &&
+    isRecord(value.clientExtensionResults) &&
+    typeof value.response.clientDataJSON === "string" &&
+    typeof value.response.attestationObject === "string"
+  );
+}
+
+function isAuthenticationResponse(value: unknown): value is AuthenticationResponseJSON {
+  if (!isRecord(value) || !isRecord(value.response)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.rawId === "string" &&
+    value.type === "public-key" &&
+    isRecord(value.clientExtensionResults) &&
+    typeof value.response.clientDataJSON === "string" &&
+    typeof value.response.authenticatorData === "string" &&
+    typeof value.response.signature === "string"
+  );
+}
+
+function requireWebAuthnConfig(res: Parameters<typeof fail>[0]): boolean {
+  if (env.webauthnRpId && env.webauthnOrigins.length > 0) return true;
+  fail(res, 503, "Browser passkey sign-in is not configured for this website.", "WEBAUTHN_NOT_CONFIGURED");
+  return false;
+}
+
+class WebAuthnFlowError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
 
 authRoutes.post("/bootstrap/ceo", bootstrapLimiter, async (req, res) => {
   const parsed = z.object({
@@ -65,6 +120,433 @@ authRoutes.post("/register", registrationLimiter, async (req, res) => {
     message: "Your account is awaiting approval.",
   });
   return ok(res, { approvalRequestId: approval._id, status: "Pending" }, 201);
+});
+
+authRoutes.post("/webauthn/register/options", webAuthnLimiter, async (req, res) => {
+  if (!requireWebAuthnConfig(res)) return;
+  const parsed = z.object({
+    identifier: z.string().min(3),
+    password: z.string().min(1),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "Invalid passkey enrollment request", "VALIDATION_ERROR");
+  const identifier = parsed.data.identifier.trim().toLowerCase();
+  const user = await User.findOne({
+    $or: [
+      { email: identifier },
+      { phone: parsed.data.identifier.trim() },
+      { employeeId: parsed.data.identifier.trim() },
+    ],
+  }).select("+passwordHash");
+  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    return fail(res, 401, "Invalid credentials", "INVALID_CREDENTIALS");
+  }
+  if (user.status !== "Approved") return fail(res, 403, "Account approval is pending or inactive", "ACCOUNT_INACTIVE");
+  if (
+    user.role === "CEO Super Admin" &&
+    !canAddCEODevice(await RegisteredDevice.countDocuments({ user: user._id, status: "Active" }))
+  ) {
+    return fail(
+      res,
+      409,
+      "Five CEO devices are already active. Remove an existing device before adding another.",
+      "DEVICE_LIMIT_REACHED",
+    );
+  }
+
+  const registeredCredentials = await RegisteredDevice.find({
+    user: user._id,
+    webauthnCredentialId: { $exists: true },
+  }).select("webauthnCredentialId webauthnTransports").lean();
+  const options = await generateRegistrationOptions({
+    rpName: "TTB OpsDesk",
+    rpID: env.webauthnRpId,
+    userName: user.email,
+    userDisplayName: user.fullName,
+    userID: new Uint8Array(Buffer.from(user._id.toString(), "utf8")),
+    attestationType: "none",
+    authenticatorSelection: {
+      authenticatorAttachment: "platform",
+      residentKey: "required",
+      userVerification: "required",
+    },
+    supportedAlgorithmIDs: [-7],
+    excludeCredentials: registeredCredentials.flatMap((device) =>
+      device.webauthnCredentialId
+        ? [{
+            id: device.webauthnCredentialId,
+            transports: device.webauthnTransports,
+          }]
+        : []
+    ),
+  });
+  const challengeId = randomUUID();
+  await DeviceChallenge.create({
+    _id: challengeId,
+    platform: "web",
+    purpose: "webauthn-registration",
+    user: user._id,
+    challenge: options.challenge,
+    expiresAt: new Date(Date.now() + 2 * 60 * 1000),
+  });
+  return ok(res, { challengeId, options });
+});
+
+authRoutes.post("/webauthn/register/verify", webAuthnLimiter, async (req, res) => {
+  if (!requireWebAuthnConfig(res)) return;
+  const parsed = z.object({
+    identifier: z.string().min(3),
+    password: z.string().min(1),
+    challengeId: z.string().uuid(),
+    deviceModel: z.string().min(1).max(200),
+    credential: z.unknown(),
+  }).strict().safeParse(req.body);
+  if (!parsed.success || !isRegistrationResponse(parsed.data.credential)) {
+    return fail(res, 400, "Invalid passkey registration response", "VALIDATION_ERROR");
+  }
+  const registrationResponse = parsed.data.credential;
+  const identifier = parsed.data.identifier.trim().toLowerCase();
+  const user = await User.findOne({
+    $or: [
+      { email: identifier },
+      { phone: parsed.data.identifier.trim() },
+      { employeeId: parsed.data.identifier.trim() },
+    ],
+  }).select("+passwordHash");
+  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    return fail(res, 401, "Invalid credentials", "INVALID_CREDENTIALS");
+  }
+  if (user.status !== "Approved") return fail(res, 403, "Account approval is pending or inactive", "ACCOUNT_INACTIVE");
+  const challenge = await DeviceChallenge.findOneAndDelete({
+    _id: parsed.data.challengeId,
+    platform: "web",
+    purpose: "webauthn-registration",
+    user: user._id,
+    expiresAt: { $gt: new Date() },
+  });
+  if (!challenge) return fail(res, 401, "Passkey registration challenge expired or was already used", "CHALLENGE_INVALID");
+  const verification = await verifyRegistrationResponse({
+    response: registrationResponse,
+    expectedChallenge: challenge.challenge,
+    expectedOrigin: env.webauthnOrigins,
+    expectedRPID: env.webauthnRpId,
+    requireUserVerification: true,
+    supportedAlgorithmIDs: [-7],
+  });
+  if (!verification.verified) {
+    return fail(res, 401, "Passkey registration could not be verified", "WEBAUTHN_PROOF_INVALID");
+  }
+  if (registrationResponse.authenticatorAttachment !== "platform") {
+    return fail(res, 403, "Use a passkey stored on this device", "PASSKEY_NOT_DEVICE_BOUND");
+  }
+  const { credential, credentialDeviceType, credentialBackedUp, userVerified } =
+    verification.registrationInfo;
+  if (!userVerified || credentialDeviceType !== "singleDevice" || credentialBackedUp) {
+    return fail(
+      res,
+      403,
+      "This authenticator is not a device-bound passkey. Use a local device authenticator.",
+      "PASSKEY_NOT_DEVICE_BOUND",
+    );
+  }
+
+  const session = await mongoose.startSession();
+  let createdDevice: InstanceType<typeof RegisteredDevice> | undefined;
+  let pendingRequestId: mongoose.Types.ObjectId | undefined;
+  let automaticallyApproved = false;
+  try {
+    await session.withTransaction(async () => {
+      const currentUser = await User.findById(user._id).session(session);
+      if (!currentUser || currentUser.status !== "Approved") {
+        throw new WebAuthnFlowError("Account is no longer active", 403, "ACCOUNT_INACTIVE");
+      }
+      await User.updateOne(
+        { _id: currentUser._id },
+        { $inc: { devicePolicyVersion: 1 } },
+        { session },
+      );
+      const registeredKeys = await RegisteredDevice.find({ user: currentUser._id })
+        .select("publicKey webauthnCredentialId")
+        .session(session)
+        .lean();
+      const activeCount = await RegisteredDevice.countDocuments({
+        user: currentUser._id,
+        status: "Active",
+      }).session(session);
+      if (currentUser.role === "CEO Super Admin" && !canAddCEODevice(activeCount)) {
+        throw new WebAuthnFlowError(
+          "Five CEO devices are already active. Remove an existing device before adding another.",
+          409,
+          "DEVICE_LIMIT_REACHED",
+        );
+      }
+      if (registeredKeys.some((item) => item.webauthnCredentialId === credential.id)) {
+        throw new WebAuthnFlowError("This passkey is already registered", 409, "CONFLICT");
+      }
+      const hasEverRegisteredSecureKey = registeredKeys.some((item) =>
+        Boolean(item.webauthnCredentialId) || parseDevicePublicKey(item.publicKey) !== null
+      );
+      automaticallyApproved =
+        currentUser.role === "CEO Super Admin" && !hasEverRegisteredSecureKey;
+      const previousActiveDevice = currentUser.role === "CEO Super Admin" || automaticallyApproved
+        ? null
+        : await RegisteredDevice.findOne({ user: currentUser._id, status: "Active" })
+            .sort({ createdAt: -1 })
+            .session(session);
+      if (automaticallyApproved) {
+        await RegisteredDevice.updateMany(
+          { user: currentUser._id, status: "Active" },
+          { $set: { status: "Revoked", revokedAt: new Date() } },
+          { session },
+        );
+      }
+      const [device] = await RegisteredDevice.create([{
+        user: currentUser._id,
+        publicKey: `webauthn:${credential.id}`,
+        webauthnCredentialId: credential.id,
+        webauthnPublicKey: Buffer.from(credential.publicKey),
+        webauthnCounter: credential.counter,
+        webauthnTransports: registrationResponse.response.transports ?? [],
+        webauthnDeviceType: credentialDeviceType,
+        webauthnBackedUp: credentialBackedUp,
+        deviceModel: parsed.data.deviceModel,
+        platform: "web",
+        status: automaticallyApproved ? "Active" : "Pending",
+        ...(automaticallyApproved ? { approvedBy: currentUser._id } : {}),
+        ...(previousActiveDevice ? { replacementOf: previousActiveDevice._id } : {}),
+      }], { session });
+      createdDevice = device;
+      if (automaticallyApproved) {
+        await AuditLog.create([{
+          user: currentUser._id,
+          role: currentUser.role,
+          action: "CEO_INITIAL_DEVICE_ENROLLED",
+          targetRecord: device._id.toString(),
+          newValue: {
+            status: "Active",
+            platform: device.platform,
+            deviceModel: device.deviceModel,
+            keyType: "WebAuthn-P256",
+          },
+        }], { session });
+        return;
+      }
+      const [bindingRequest] = await DeviceBindingRequest.create([{
+        user: currentUser._id,
+        device: device._id,
+        type: deviceRequestType({
+          targetRole: currentUser.role,
+          activeDeviceCount: activeCount,
+          hasPreviousDevice: previousActiveDevice !== null,
+        }),
+        status: "Pending",
+      }], { session });
+      pendingRequestId = bindingRequest._id;
+      await AuditLog.create([{
+        user: currentUser._id,
+        role: currentUser.role,
+        action: "DEVICE_BINDING_REQUESTED",
+        targetRecord: device._id.toString(),
+        newValue: {
+          status: "Pending",
+          platform: device.platform,
+          deviceModel: device.deviceModel,
+          requestType: bindingRequest.type,
+          keyType: "WebAuthn-P256",
+        },
+      }], { session });
+      await Notification.create([{
+        recipient: currentUser._id,
+        type: "DEVICE_BINDING_REQUESTED",
+        title: "Device approval requested",
+        message: "Your browser device is awaiting approval from an active administrator device.",
+      }], { session });
+    });
+  } catch (error) {
+    if (error instanceof WebAuthnFlowError) {
+      return fail(res, error.statusCode, error.message, error.code);
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+  if (!createdDevice) {
+    return fail(res, 500, "The browser device could not be saved", "DEVICE_REGISTRATION_FAILED");
+  }
+  if (!automaticallyApproved) {
+    return ok(res, {
+      deviceEnrollmentRequired: true,
+      requestId: pendingRequestId,
+      status: "Pending",
+    }, 202);
+  }
+  const access = accessToken(user._id, user.role, createdDevice._id, user.authVersion ?? 0);
+  const refresh = refreshToken(user._id, user.role, createdDevice._id, user.authVersion ?? 0);
+  createdDevice.refreshTokenHash = await bcrypt.hash(refresh, 12);
+  await createdDevice.save();
+  user.lastLoginAt = new Date();
+  await user.save();
+  return ok(res, {
+    accessToken: access,
+    refreshToken: refresh,
+    user: {
+      id: user._id,
+      employeeId: user.employeeId,
+      name: user.fullName,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      status: user.status,
+      profile: user.profile,
+    },
+  });
+});
+
+authRoutes.post("/webauthn/login/options", webAuthnLimiter, async (req, res) => {
+  if (!requireWebAuthnConfig(res)) return;
+  const parsed = z.object({
+    identifier: z.string().min(3),
+    password: z.string().min(1),
+    credentialId: z.string().min(1).max(1024),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "Invalid passkey sign-in request", "VALIDATION_ERROR");
+  const identifier = parsed.data.identifier.trim().toLowerCase();
+  const user = await User.findOne({
+    $or: [
+      { email: identifier },
+      { phone: parsed.data.identifier.trim() },
+      { employeeId: parsed.data.identifier.trim() },
+    ],
+  }).select("+passwordHash");
+  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    return fail(res, 401, "Invalid credentials", "INVALID_CREDENTIALS");
+  }
+  if (user.status !== "Approved") return fail(res, 403, "Account approval is pending or inactive", "ACCOUNT_INACTIVE");
+  const device = await RegisteredDevice.findOne({
+    user: user._id,
+    platform: "web",
+    webauthnCredentialId: parsed.data.credentialId,
+  });
+  if (!device) return fail(res, 403, "This browser passkey is not registered. Register this browser again.", "WEBAUTHN_CREDENTIAL_NOT_FOUND");
+  if (device.status === "Pending") {
+    return ok(res, { deviceEnrollmentRequired: true, status: "Pending" }, 202);
+  }
+  if (device.status !== "Active") {
+    return fail(res, 403, "This browser device is not approved", "DEVICE_NOT_APPROVED");
+  }
+  const options = await generateAuthenticationOptions({
+    rpID: env.webauthnRpId,
+    allowCredentials: [{
+      id: parsed.data.credentialId,
+      transports: device.webauthnTransports,
+    }],
+    userVerification: "required",
+  });
+  const challengeId = randomUUID();
+  await DeviceChallenge.create({
+    _id: challengeId,
+    publicKey: device.publicKey,
+    platform: "web",
+    purpose: "webauthn-authentication",
+    user: user._id,
+    challenge: options.challenge,
+    expiresAt: new Date(Date.now() + 2 * 60 * 1000),
+  });
+  return ok(res, { challengeId, options });
+});
+
+authRoutes.post("/webauthn/login/verify", webAuthnLimiter, async (req, res) => {
+  if (!requireWebAuthnConfig(res)) return;
+  const parsed = z.object({
+    identifier: z.string().min(3),
+    password: z.string().min(1),
+    challengeId: z.string().uuid(),
+    credential: z.unknown(),
+  }).strict().safeParse(req.body);
+  if (!parsed.success || !isAuthenticationResponse(parsed.data.credential)) {
+    return fail(res, 400, "Invalid passkey sign-in response", "VALIDATION_ERROR");
+  }
+  const identifier = parsed.data.identifier.trim().toLowerCase();
+  const user = await User.findOne({
+    $or: [
+      { email: identifier },
+      { phone: parsed.data.identifier.trim() },
+      { employeeId: parsed.data.identifier.trim() },
+    ],
+  }).select("+passwordHash");
+  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    return fail(res, 401, "Invalid credentials", "INVALID_CREDENTIALS");
+  }
+  if (user.status !== "Approved") return fail(res, 403, "Account approval is pending or inactive", "ACCOUNT_INACTIVE");
+  const challenge = await DeviceChallenge.findOneAndDelete({
+    _id: parsed.data.challengeId,
+    platform: "web",
+    purpose: "webauthn-authentication",
+    user: user._id,
+    expiresAt: { $gt: new Date() },
+  });
+  if (!challenge) return fail(res, 401, "Passkey challenge expired or was already used", "CHALLENGE_INVALID");
+  const device = await RegisteredDevice.findOne({
+    user: user._id,
+    platform: "web",
+    webauthnCredentialId: parsed.data.credential.id,
+    status: { $in: ["Active", "Pending"] },
+  });
+  if (
+    !device ||
+    !device.webauthnCredentialId ||
+    !device.webauthnPublicKey ||
+    device.webauthnDeviceType !== "singleDevice" ||
+    device.webauthnBackedUp
+  ) {
+    return fail(res, 401, "Passkey device is not eligible", "WEBAUTHN_PROOF_INVALID");
+  }
+  const verification = await verifyAuthenticationResponse({
+    response: parsed.data.credential,
+    expectedChallenge: challenge.challenge,
+    expectedOrigin: env.webauthnOrigins,
+    expectedRPID: env.webauthnRpId,
+    requireUserVerification: true,
+    credential: {
+      id: device.webauthnCredentialId,
+      publicKey: new Uint8Array(device.webauthnPublicKey),
+      counter: device.webauthnCounter ?? 0,
+      transports: device.webauthnTransports,
+    },
+  });
+  if (
+    !verification.verified ||
+    !verification.authenticationInfo.userVerified ||
+    verification.authenticationInfo.credentialDeviceType !== "singleDevice" ||
+    verification.authenticationInfo.credentialBackedUp
+  ) {
+    return fail(res, 401, "Secure browser device verification failed", "WEBAUTHN_PROOF_INVALID");
+  }
+  device.webauthnCounter = verification.authenticationInfo.newCounter;
+  if (device.status === "Pending") {
+    await device.save();
+    return ok(res, { deviceEnrollmentRequired: true, status: "Pending" }, 202);
+  }
+  const authVersion = user.authVersion ?? 0;
+  const access = accessToken(user._id, user.role, device._id, authVersion);
+  const refresh = refreshToken(user._id, user.role, device._id, authVersion);
+  device.refreshTokenHash = await bcrypt.hash(refresh, 12);
+  await device.save();
+  user.lastLoginAt = new Date();
+  await user.save();
+  return ok(res, {
+    accessToken: access,
+    refreshToken: refresh,
+    user: {
+      id: user._id,
+      employeeId: user.employeeId,
+      name: user.fullName,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      status: user.status,
+      profile: user.profile,
+    },
+  });
 });
 
 authRoutes.post("/login", loginLimiter, async (req, res) => {
@@ -111,11 +593,22 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
   if (!activeDevice) {
     const alreadyRequested = await RegisteredDevice.findOne({ user: user._id, publicKey: parsed.data.publicKey });
     const registeredKeys = user.role === "CEO Super Admin"
-      ? await RegisteredDevice.find({ user: user._id }, "publicKey").lean()
+      ? await RegisteredDevice.find({ user: user._id }, "publicKey webauthnCredentialId").lean()
       : [];
     const hasEverRegisteredSecureKey = registeredKeys.some((device) =>
-      parseDevicePublicKey(device.publicKey) !== null
+      Boolean(device.webauthnCredentialId) || parseDevicePublicKey(device.publicKey) !== null
     );
+    const activeDeviceCount = user.role === "CEO Super Admin"
+      ? await RegisteredDevice.countDocuments({ user: user._id, status: "Active" })
+      : 0;
+    if (user.role === "CEO Super Admin" && !canAddCEODevice(activeDeviceCount)) {
+      return fail(
+        res,
+        409,
+        "Five CEO devices are already active. Remove an existing device before adding another.",
+        "DEVICE_LIMIT_REACHED",
+      );
+    }
     if (user.role === "CEO Super Admin" && !hasEverRegisteredSecureKey) {
       await RegisteredDevice.updateMany(
         { user: user._id, status: "Active" },
@@ -151,10 +644,12 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
         return fail(res, 403, "This device is not approved. Request approval from an administrator.", "DEVICE_NOT_APPROVED");
       }
       if (!alreadyRequested) {
-        const previousActiveDevice = await RegisteredDevice.findOne({
-          user: user._id,
-          status: "Active",
-        }).sort({ createdAt: -1 });
+        const previousActiveDevice = user.role === "CEO Super Admin"
+          ? null
+          : await RegisteredDevice.findOne({
+              user: user._id,
+              status: "Active",
+            }).sort({ createdAt: -1 });
         const device = await RegisteredDevice.create({
           user: user._id,
           publicKey: parsed.data.publicKey,
@@ -166,7 +661,11 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
         const request = await DeviceBindingRequest.create({
           user: user._id,
           device: device._id,
-          type: previousActiveDevice ? "Replacement" : "Initial",
+            type: deviceRequestType({
+              targetRole: user.role,
+              activeDeviceCount,
+              hasPreviousDevice: previousActiveDevice !== null,
+            }),
           status: "Pending",
         });
         await AuditLog.create({
@@ -189,7 +688,8 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
   const authVersion = user.authVersion ?? 0;
   const access = accessToken(user._id, user.role, activeDevice._id, authVersion);
   const refresh = refreshToken(user._id, user.role, activeDevice._id, authVersion);
-  user.refreshTokenHash = await bcrypt.hash(refresh, 12);
+  activeDevice.refreshTokenHash = await bcrypt.hash(refresh, 12);
+  await activeDevice.save();
   user.lastLoginAt = new Date();
   await user.save();
   return ok(res, {
@@ -406,17 +906,28 @@ authRoutes.post("/refresh", async (req, res) => {
       !user ||
       user.status !== "Approved" ||
       payload.role !== user.role ||
-      !isCurrentAuthVersion(payload.ver, user.authVersion) ||
-      !user.refreshTokenHash ||
-      !(await bcrypt.compare(parsed.data.refreshToken, user.refreshTokenHash))
+      !isCurrentAuthVersion(payload.ver, user.authVersion)
     ) return fail(res, 401, "Refresh token revoked", "SESSION_REVOKED");
-    const device = await RegisteredDevice.findOne({ _id: payload.deviceId, user: payload.sub, status: "Active" });
+    const device = await RegisteredDevice.findOne({ _id: payload.deviceId, user: payload.sub, status: "Active" })
+      .select("+refreshTokenHash");
     if (!device) return fail(res, 403, "Active device required", "DEVICE_INACTIVE");
+    const legacyRefreshToken = !device.refreshTokenHash && user.refreshTokenHash
+      ? await bcrypt.compare(parsed.data.refreshToken, user.refreshTokenHash)
+      : false;
+    if (
+      device.refreshTokenHash
+        ? !(await bcrypt.compare(parsed.data.refreshToken, device.refreshTokenHash))
+        : !legacyRefreshToken
+    ) return fail(res, 401, "Refresh token revoked", "SESSION_REVOKED");
     const authVersion = user.authVersion ?? 0;
     const access = accessToken(user._id, user.role, device._id, authVersion);
     const refresh = refreshToken(user._id, user.role, device._id, authVersion);
-    user.refreshTokenHash = await bcrypt.hash(refresh, 12);
-    await user.save();
+    device.refreshTokenHash = await bcrypt.hash(refresh, 12);
+    await device.save();
+    if (legacyRefreshToken) {
+      user.refreshTokenHash = undefined;
+      await user.save();
+    }
     return ok(res, { accessToken: access, refreshToken: refresh });
   } catch {
     return fail(res, 401, "Invalid refresh token", "UNAUTHORIZED");
@@ -424,7 +935,10 @@ authRoutes.post("/refresh", async (req, res) => {
 });
 
 authRoutes.post("/logout", requireAuth, async (req, res) => {
-  await User.findByIdAndUpdate(req.auth!.userId, { $unset: { refreshTokenHash: 1 } });
+  await RegisteredDevice.findOneAndUpdate(
+    { _id: req.auth!.deviceId, user: req.auth!.userId, status: "Active" },
+    { $unset: { refreshTokenHash: 1 } },
+  );
   return ok(res, { loggedOut: true });
 });
 

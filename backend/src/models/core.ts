@@ -24,6 +24,7 @@ const userSchema = new Schema({
   role: { type: String, enum: Roles, required: true, index: true },
   status: { type: String, enum: ["Pending", "Approved", "Rejected", "Inactive"], default: "Pending", index: true },
   authVersion: { type: Number, default: 0 },
+  devicePolicyVersion: { type: Number, default: 0 },
   refreshTokenHash: { type: String, select: false },
   lastLoginAt: Date,
 }, { timestamps: true });
@@ -46,6 +47,13 @@ const registeredDeviceSchema = new Schema({
   deviceModel: { type: String, required: true },
   platform: { type: String, enum: ["android", "ios", "web"], required: true },
   status: { type: String, enum: ["Pending", "Active", "Revoked", "Rejected"], default: "Pending", index: true },
+  refreshTokenHash: { type: String, select: false },
+  webauthnCredentialId: String,
+  webauthnPublicKey: Buffer,
+  webauthnCounter: Number,
+  webauthnTransports: [String],
+  webauthnDeviceType: { type: String, enum: ["singleDevice", "multiDevice"] },
+  webauthnBackedUp: Boolean,
   approvedBy: { type: Schema.Types.ObjectId, ref: "User" },
   revokedAt: Date,
   replacementOf: { type: Schema.Types.ObjectId, ref: "RegisteredDevice" },
@@ -56,8 +64,10 @@ export const RegisteredDevice = mongoose.models.RegisteredDevice || mongoose.mod
 
 export const DeviceChallenge = mongoose.models.DeviceChallenge || mongoose.model("DeviceChallenge", new Schema({
   _id: { type: String, required: true },
-  publicKey: { type: String, required: true },
-  platform: { type: String, enum: ["android", "ios"], default: "android" },
+  publicKey: String,
+  platform: { type: String, enum: ["android", "ios", "web"], default: "android" },
+  purpose: { type: String, enum: ["device-proof", "webauthn-registration", "webauthn-authentication"], default: "device-proof" },
+  user: { type: Schema.Types.ObjectId, ref: "User" },
   challenge: { type: String, required: true },
   expiresAt: { type: Date, required: true, expires: 0 },
 }, { versionKey: false }));
@@ -65,7 +75,7 @@ export const DeviceChallenge = mongoose.models.DeviceChallenge || mongoose.model
 export const DeviceBindingRequest = mongoose.models.DeviceBindingRequest || mongoose.model("DeviceBindingRequest", new Schema({
   user: ref("User"),
   device: ref("RegisteredDevice"),
-  type: { type: String, enum: ["Initial", "Replacement"], default: "Initial" },
+  type: { type: String, enum: ["Initial", "Additional", "Replacement"], default: "Initial" },
   status: { type: String, enum: ["Pending", "Approved", "Rejected"], default: "Pending", index: true },
   reason: String,
   approver: { type: Schema.Types.ObjectId, ref: "User" },

@@ -25,6 +25,8 @@ export const env = {
   accessSecret,
   refreshSecret,
   frontendOrigin,
+  webauthnRpId: process.env.WEBAUTHN_RP_ID?.trim() || "",
+  webauthnOrigins: (process.env.WEBAUTHN_ORIGINS || "").split(",").map((origin) => origin.trim()).filter(Boolean),
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME,
     apiKey: process.env.CLOUDINARY_API_KEY,

@@ -21,6 +21,13 @@ abstract interface class SecurityApprovalService {
 
   Future<List<DeviceBindingRequest>> deviceRequestsFor(AuthUser actor);
 
+  Future<List<RegisteredDevice>> activeDevicesFor(AuthUser actor);
+
+  Future<void> revokeDevice({
+    required String deviceId,
+    required AuthUser actor,
+  });
+
   Future<List<SecurityAuditEntry>> auditLogFor(AuthUser actor);
 
   Future<bool> decideAccountRequest({
@@ -152,6 +159,16 @@ class UnconfiguredSecurityApprovalService implements SecurityApprovalService {
   @override
   Future<List<DeviceBindingRequest>> deviceRequestsFor(AuthUser actor) =>
       _notConfigured();
+
+  @override
+  Future<List<RegisteredDevice>> activeDevicesFor(AuthUser actor) =>
+      _notConfigured();
+
+  @override
+  Future<void> revokeDevice({
+    required String deviceId,
+    required AuthUser actor,
+  }) => _notConfigured();
 
   @override
   Future<void> recordFailedLogin({

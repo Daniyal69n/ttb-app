@@ -61,8 +61,17 @@ class _SecurityApprovalDashboardScreenState
     final devices = await widget.securityService.deviceRequestsFor(
       widget.session.user,
     );
+    final activeDevices =
+        widget.session.user.role == UserRole.ceoSuperAdmin
+        ? await widget.securityService.activeDevicesFor(widget.session.user)
+        : const <RegisteredDevice>[];
     final audit = await widget.securityService.auditLogFor(widget.session.user);
-    return _ApprovalData(accounts: accounts, devices: devices, audit: audit);
+    return _ApprovalData(
+      accounts: accounts,
+      devices: devices,
+      activeDevices: activeDevices,
+      audit: audit,
+    );
   }
 
   @override
@@ -122,7 +131,7 @@ class _SecurityApprovalDashboardScreenState
 
   Widget _buildTab(_ApprovalData data) => switch (_tab) {
     SecurityApprovalTab.accounts => _accountList(data.accounts),
-    SecurityApprovalTab.devices => _deviceList(data.devices),
+    SecurityApprovalTab.devices => _deviceList(data.devices, data.activeDevices),
     SecurityApprovalTab.audit => _auditList(data.audit),
   };
 
@@ -143,16 +152,28 @@ class _SecurityApprovalDashboardScreenState
     ],
   );
 
-  Widget _deviceList(List<DeviceBindingRequest> requests) => _RequestList(
+  Widget _deviceList(
+    List<DeviceBindingRequest> requests,
+    List<RegisteredDevice> activeDevices,
+  ) => _RequestList(
     emptyMessage: 'No eligible device binding requests.',
     children: [
+      if (widget.session.user.role == UserRole.ceoSuperAdmin)
+        const _SectionHeading(title: 'Your Active CEO Devices (up to 5)'),
+      for (final device in activeDevices)
+        _ActiveDeviceCard(
+          device: device,
+          onRemove: () => _removeActiveDevice(device),
+        ),
       for (final request in requests)
         _DeviceRequestCard(
           request: request,
           canDecide:
               request.status == ApprovalDecisionStatus.pending &&
-              request.role != UserRole.ceoSuperAdmin &&
-              request.userId != widget.session.user.id,
+              (request.role == UserRole.ceoSuperAdmin
+                  ? widget.session.user.role == UserRole.ceoSuperAdmin &&
+                        request.userId == widget.session.user.id
+                  : request.userId != widget.session.user.id),
           onDetails: () => _showDeviceDetails(request),
           onApprove: () => _decideDevice(request, approve: true),
           onReject: () => _decideDevice(request, approve: false),
@@ -195,6 +216,51 @@ class _SecurityApprovalDashboardScreenState
         reason: reason,
       ),
     );
+  }
+
+  Future<void> _removeActiveDevice(RegisteredDevice device) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove this CEO device?'),
+        content: Text(
+          '${device.model} will no longer be able to sign in. '
+          'You cannot remove the device currently in use.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove device'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    try {
+      await widget.securityService.revokeDevice(
+        deviceId: device.registrationId,
+        actor: widget.session.user,
+      );
+      if (!mounted) return;
+      setState(_reload);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Device removed from the CEO account.')),
+      );
+    } on SecurityApprovalException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   Future<String?> _askDecisionReason({required bool approve}) =>
@@ -294,7 +360,11 @@ class _SecurityApprovalDashboardScreenState
             ),
             _DetailLine(
               label: 'Request type',
-              value: request.isReplacement ? 'Replacement' : 'New device',
+              value: request.isAdditional
+                  ? 'Additional CEO device'
+                  : request.isReplacement
+                  ? 'Replacement'
+                  : 'New device',
             ),
             if (request.previousDevice != null)
               _DetailLine(
@@ -304,7 +374,9 @@ class _SecurityApprovalDashboardScreenState
               ),
             _DetailLine(
               label: 'Current device status',
-              value: request.previousDevice == null
+              value: request.isAdditional
+                  ? 'Existing CEO devices remain active'
+                  : request.previousDevice == null
                   ? 'No previously active device'
                   : 'Previous device remains active until approval',
             ),
@@ -325,11 +397,13 @@ class _ApprovalData {
   const _ApprovalData({
     required this.accounts,
     required this.devices,
+    required this.activeDevices,
     required this.audit,
   });
 
   final List<AccountApprovalRequest> accounts;
   final List<DeviceBindingRequest> devices;
+  final List<RegisteredDevice> activeDevices;
   final List<SecurityAuditEntry> audit;
 }
 
@@ -443,11 +517,17 @@ class _DeviceRequestCard extends StatelessWidget {
           ),
           _DetailLine(
             label: 'Request type',
-            value: request.isReplacement ? 'Device replacement' : 'New device',
+            value: request.isAdditional
+                ? 'Additional CEO device'
+                : request.isReplacement
+                ? 'Device replacement'
+                : 'New device',
           ),
           _DetailLine(
             label: 'Current device status',
-            value: request.previousDevice == null
+            value: request.isAdditional
+                ? 'Existing CEO devices remain active'
+                : request.previousDevice == null
                 ? 'No existing active device'
                 : 'Old device active · ${request.previousDevice!.model}',
           ),
@@ -460,6 +540,52 @@ class _DeviceRequestCard extends StatelessWidget {
             approveLabel: 'Approve Device',
           ),
         ],
+      ),
+    ),
+  );
+}
+
+class _ActiveDeviceCard extends StatelessWidget {
+  const _ActiveDeviceCard({required this.device, required this.onRemove});
+
+  final RegisteredDevice device;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: AppColors.darkSurface,
+    child: ListTile(
+      title: Text(
+        device.model,
+        style: const TextStyle(color: AppColors.white),
+      ),
+      subtitle: Text(
+        '${device.androidVersion} · Added ${_dateTime(device.approvedAt)}',
+        style: TextStyle(color: AppColors.white.withValues(alpha: 0.65)),
+      ),
+      trailing: device.isCurrentDevice
+          ? const Chip(label: Text('This device'))
+          : TextButton(
+              onPressed: onRemove,
+              child: const Text('Remove'),
+            ),
+    ),
+  );
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
+    child: Text(
+      title,
+      style: const TextStyle(
+        color: AppColors.white,
+        fontWeight: FontWeight.w700,
       ),
     ),
   );

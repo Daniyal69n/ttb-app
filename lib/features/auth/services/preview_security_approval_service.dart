@@ -233,13 +233,14 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
     );
     if (existingRequest != null) return existingRequest;
 
-    final previousDevice = _firstOrNull(
-      _registeredDevices.where(
-        (registered) =>
-            registered.userId == user.id &&
-            registered.status == RegisteredDeviceStatus.active,
-      ),
+    final activeDevices = _registeredDevices.where(
+      (registered) =>
+          registered.userId == user.id &&
+          registered.status == RegisteredDeviceStatus.active,
     );
+    final previousDevice = user.role == UserRole.ceoSuperAdmin
+        ? null
+        : _firstOrNull(activeDevices);
     final request = DeviceBindingRequest(
       id: _newId('device-request'),
       userId: user.id,
@@ -249,6 +250,12 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
       device: device,
       requestedAt: DateTime.now(),
       previousDevice: previousDevice,
+      requestType: user.role == UserRole.ceoSuperAdmin &&
+              activeDevices.isNotEmpty
+          ? 'Additional'
+          : previousDevice == null
+          ? 'Initial'
+          : 'Replacement',
     );
     _deviceRequests.insert(0, request);
     _audit(
@@ -280,7 +287,61 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
   Future<List<DeviceBindingRequest>> deviceRequestsFor(AuthUser actor) async {
     if (!_isApprover(actor.role)) return const [];
     return List.unmodifiable(
-      _deviceRequests.where((request) => _canApproveRole(actor, request.role)),
+      _deviceRequests.where(
+        (request) =>
+            _canApproveRole(actor, request.role) ||
+            (actor.role == UserRole.ceoSuperAdmin &&
+                request.role == UserRole.ceoSuperAdmin &&
+                request.userId == actor.id),
+      ),
+    );
+  }
+
+  @override
+  Future<List<RegisteredDevice>> activeDevicesFor(AuthUser actor) async {
+    if (actor.role != UserRole.ceoSuperAdmin) return const [];
+    return List.unmodifiable(
+      _registeredDevices.where(
+        (device) =>
+            device.userId == actor.id &&
+            device.status == RegisteredDeviceStatus.active,
+      ),
+    );
+  }
+
+  @override
+  Future<void> revokeDevice({
+    required String deviceId,
+    required AuthUser actor,
+  }) async {
+    if (actor.role != UserRole.ceoSuperAdmin) {
+      throw const SecurityApprovalException(
+        'Only the CEO can remove an active CEO device.',
+      );
+    }
+    final device = _firstOrNull(
+      _registeredDevices.where(
+        (item) =>
+            item.registrationId == deviceId &&
+            item.userId == actor.id &&
+            item.status == RegisteredDeviceStatus.active,
+      ),
+    );
+    if (device == null || device.isCurrentDevice) {
+      throw const SecurityApprovalException(
+        'This active device cannot be removed.',
+      );
+    }
+    device.status = RegisteredDeviceStatus.revoked;
+    _audit(
+      userId: actor.id,
+      employeeId: actor.id,
+      fullName: actor.displayName ?? actor.email,
+      role: actor.role,
+      action: 'device_revoked',
+      actor: actor.displayName ?? actor.email,
+      details: 'Preview device ${device.registrationId} removed by the CEO.',
+      timestamp: DateTime.now(),
     );
   }
 
@@ -347,13 +408,26 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
     if (request == null) {
       throw const SecurityApprovalException('Device request was not found.');
     }
-    if (!_canApproveRole(actor, request.role) ||
-        request.userId == actor.id ||
-        request.role == UserRole.ceoSuperAdmin) {
+    final selfCEORequest =
+        actor.role == UserRole.ceoSuperAdmin &&
+        request.role == UserRole.ceoSuperAdmin &&
+        request.userId == actor.id;
+    if ((!_canApproveRole(actor, request.role) && !selfCEORequest) ||
+        (request.userId == actor.id && !selfCEORequest)) {
       return false;
     }
     if (request.status != ApprovalDecisionStatus.pending) return false;
     _validateDecisionReason(approve, reason);
+    if (approve && request.role == UserRole.ceoSuperAdmin) {
+      final activeCount = _registeredDevices
+          .where(
+            (device) =>
+                device.userId == request.userId &&
+                device.status == RegisteredDeviceStatus.active,
+          )
+          .length;
+      if (activeCount >= 5) return false;
+    }
     final now = DateTime.now();
     request
       ..status = approve
@@ -363,23 +437,25 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
       ..decisionAt = now
       ..decisionReason = reason?.trim();
     if (approve) {
-      for (final oldDevice in _registeredDevices.where(
-        (device) =>
-            device.userId == request.userId &&
-            device.status == RegisteredDeviceStatus.active,
-      )) {
-        oldDevice.status = RegisteredDeviceStatus.revoked;
-        _audit(
-          userId: request.userId,
-          employeeId: request.employeeId,
-          fullName: request.fullName,
-          role: request.role,
-          action: 'device_revoked',
-          actor: actor.displayName ?? actor.email,
-          details:
-              'Preview device ${oldDevice.registrationId} revoked after replacement approval.',
-          timestamp: now,
-        );
+      if (request.role != UserRole.ceoSuperAdmin) {
+        for (final oldDevice in _registeredDevices.where(
+          (device) =>
+              device.userId == request.userId &&
+              device.status == RegisteredDeviceStatus.active,
+        )) {
+          oldDevice.status = RegisteredDeviceStatus.revoked;
+          _audit(
+            userId: request.userId,
+            employeeId: request.employeeId,
+            fullName: request.fullName,
+            role: request.role,
+            action: 'device_revoked',
+            actor: actor.displayName ?? actor.email,
+            details:
+                'Preview device ${oldDevice.registrationId} revoked after replacement approval.',
+            timestamp: now,
+          );
+        }
       }
       _registeredDevices.add(
         RegisteredDevice(
@@ -504,6 +580,7 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
           model: _previewDeviceModel,
           androidVersion: _previewAndroidVersion,
           approvedAt: now.subtract(const Duration(days: 30)),
+          isCurrentDevice: userId == 'debug-demo-ceo',
         ),
       );
     }

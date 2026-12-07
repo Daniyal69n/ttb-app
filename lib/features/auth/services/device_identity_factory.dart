@@ -3,10 +3,12 @@ import 'package:flutter/foundation.dart';
 import '../../../core/network/api_client.dart';
 import 'android_device_identity_service.dart';
 import 'ios_device_identity_service.dart';
+import 'web_device_identity_service.dart';
 
 DeviceIdentityService createPlatformDeviceIdentityService({
   TargetPlatform? platform,
 }) {
+  if (kIsWeb) return const WebDeviceIdentityService();
   return switch (platform ?? defaultTargetPlatform) {
     TargetPlatform.android => const AndroidDeviceIdentityService(),
     TargetPlatform.iOS => const IosDeviceIdentityService(),

@@ -67,6 +67,7 @@ class RegisteredDevice {
     required this.androidVersion,
     required this.approvedAt,
     this.status = RegisteredDeviceStatus.active,
+    this.isCurrentDevice = false,
     this.isPreview = true,
   });
 
@@ -76,6 +77,7 @@ class RegisteredDevice {
   final String androidVersion;
   final DateTime approvedAt;
   RegisteredDeviceStatus status;
+  final bool isCurrentDevice;
   final bool isPreview;
 }
 
@@ -89,12 +91,15 @@ class DeviceBindingRequest {
     required this.device,
     required this.requestedAt,
     this.previousDevice,
+    String? requestType,
     this.status = ApprovalDecisionStatus.pending,
     this.decidedBy,
     this.decisionAt,
     this.decisionReason,
     this.isPreview = true,
-  });
+  }) : requestType =
+           requestType ??
+           (previousDevice == null ? 'Initial' : 'Replacement');
 
   final String id;
   final String userId;
@@ -104,13 +109,15 @@ class DeviceBindingRequest {
   final DeviceIdentity device;
   final DateTime requestedAt;
   final RegisteredDevice? previousDevice;
+  final String requestType;
   ApprovalDecisionStatus status;
   String? decidedBy;
   DateTime? decisionAt;
   String? decisionReason;
   final bool isPreview;
 
-  bool get isReplacement => previousDevice != null;
+  bool get isReplacement => requestType == 'Replacement';
+  bool get isAdditional => requestType == 'Additional';
 }
 
 class SecurityAuditEntry {
