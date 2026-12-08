@@ -166,37 +166,10 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
   }
 
   Future<void> _requestLeaveChange(LeaveApplication application) async {
-    final controller = TextEditingController();
     final reason = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Locked leave plan'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'This leave is approved, so the calendar is locked. A change needs GM, Admin, or Director approval.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(labelText: 'Reason for change'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Request approval'),
-          ),
-        ],
-      ),
+      builder: (dialogContext) => const _LeaveChangeReasonDialog(),
     );
-    controller.dispose();
     if (!mounted || reason == null || reason.length < 3) return;
     try {
       await widget.service.requestApprovedLeaveChange(
@@ -326,65 +299,11 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
     }
   }
 
-  Future<String?> _askRejectionReason() async {
-    final controller = TextEditingController();
-    String? validationError;
-    final reason = await showDialog<String>(
+  Future<String?> _askRejectionReason() {
+    return showDialog<String>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Reject application'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: controller,
-                autofocus: true,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Reason for rejection',
-                  hintText: 'Provide a reason for the employee.',
-                ),
-              ),
-              if (validationError != null) ...[
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    validationError!,
-                    style: const TextStyle(
-                      color: Color(0xFFFF6474),
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final value = controller.text.trim();
-                if (value.isEmpty) {
-                  setDialogState(
-                    () => validationError = 'A rejection reason is required.',
-                  );
-                  return;
-                }
-                Navigator.pop(context, value);
-              },
-              child: const Text('Reject'),
-            ),
-          ],
-        ),
-      ),
+      builder: (context) => const _RejectionReasonDialog(),
     );
-    controller.dispose();
-    return reason;
   }
 
   void _showMessage(String message) {
@@ -2934,3 +2853,120 @@ const _weekdayNames = [
   'Saturday',
   'Sunday',
 ];
+
+class _RejectionReasonDialog extends StatefulWidget {
+  const _RejectionReasonDialog();
+
+  @override
+  State<_RejectionReasonDialog> createState() => _RejectionReasonDialogState();
+}
+
+class _RejectionReasonDialogState extends State<_RejectionReasonDialog> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) {
+      setState(() => _error = 'A rejection reason is required.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Reject application'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Reason for rejection',
+              hintText: 'Provide a reason for the employee.',
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _error!,
+                style: const TextStyle(color: Color(0xFFFF6474), fontSize: 11),
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Reject')),
+      ],
+    );
+  }
+}
+
+class _LeaveChangeReasonDialog extends StatefulWidget {
+  const _LeaveChangeReasonDialog();
+
+  @override
+  State<_LeaveChangeReasonDialog> createState() =>
+      _LeaveChangeReasonDialogState();
+}
+
+class _LeaveChangeReasonDialogState extends State<_LeaveChangeReasonDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Locked leave plan'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'This leave is approved, so the calendar is locked. A change needs GM, Admin, or Director approval.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            decoration: const InputDecoration(labelText: 'Reason for change'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+        FilledButton(
+          onPressed: () {
+            FocusScope.of(context).unfocus();
+            Navigator.pop(context, _controller.text.trim());
+          },
+          child: const Text('Request approval'),
+        ),
+      ],
+    );
+  }
+}

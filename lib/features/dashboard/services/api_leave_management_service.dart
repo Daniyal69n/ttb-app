@@ -102,7 +102,8 @@ class ApiLeaveManagementService implements LeaveManagementService {
             'decision': decision == LeaveDecision.approved
                 ? 'Approved'
                 : 'Rejected',
-            'reason': comment,
+            if (comment != null && comment.trim().isNotEmpty)
+              'reason': comment.trim(),
           }, authenticated: true);
       return _application(_map(response['data']), null);
     } on ApiException catch (error) {

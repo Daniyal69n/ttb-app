@@ -777,7 +777,7 @@ operationsRoutes.post("/leave/:id/decision", requireAuth, requireRoles("GM Admin
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid leave application ID", "VALIDATION_ERROR");
   const parsed = z.object({
     decision: z.enum(["Approved", "Rejected"]),
-    reason: z.string().trim().max(500).optional(),
+    reason: z.string().trim().max(500).nullish(),
   }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid leave decision", "VALIDATION_ERROR");
   if (parsed.data.decision === "Rejected" && !parsed.data.reason) return fail(res, 400, "A rejection reason is required", "VALIDATION_ERROR");
