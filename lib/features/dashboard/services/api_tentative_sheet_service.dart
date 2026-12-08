@@ -21,10 +21,12 @@ class ApiTentativeSheetService implements TentativeSheetService {
   Stream<List<DailySheet>> watchPublishedForEmployee({
     required String employeeId,
   }) => Stream.fromFuture(_fetchDocuments()).map(
-    (documents) => documents
-        .where((document) => document.status == TentativeSheetStatus.published)
-        .map(_dailySheet)
-        .toList(growable: false),
+    (documents) => [
+      for (final document in documents)
+        if (document.status == TentativeSheetStatus.published &&
+            (document.pdfUrl?.isNotEmpty ?? false))
+          _dailySheet(document),
+    ],
   );
 
   Future<List<TentativeSheetDocument>> _fetchDocuments() async {
@@ -35,20 +37,16 @@ class ApiTentativeSheetService implements TentativeSheetService {
         'The tentative sheet response was invalid.',
       );
     }
-    return data.map((item) {
-      if (item is! Map) {
-        throw const TentativeSheetServiceUnavailableException(
-          'The tentative sheet response was invalid.',
-        );
-      }
+    final documents = <TentativeSheetDocument>[];
+    for (final item in data) {
+      if (item is! Map) continue;
       try {
-        return _document(Map<String, dynamic>.from(item));
+        documents.add(_document(Map<String, dynamic>.from(item)));
       } on FormatException {
-        throw const TentativeSheetServiceUnavailableException(
-          'The tentative sheet response was invalid.',
-        );
+        continue;
       }
-    }).toList(growable: false);
+    }
+    return documents;
   }
 
   @override

@@ -69,6 +69,32 @@ function snapshot(value: Record<string, unknown>) {
   );
 }
 
+async function withHistoryNames(reports: any[]) {
+  const ids = [...new Set(reports.flatMap((report) =>
+    (report.history ?? [])
+      .map((entry: { actor?: unknown }) => entry.actor)
+      .filter(Boolean)
+      .map((actor: unknown) => String(actor)),
+  ))];
+  const users = ids.length
+    ? await User.find({ _id: { $in: ids } }).select("fullName employeeId").lean()
+    : [];
+  const names = new Map(users.map((user) => [
+    String(user._id),
+    user.fullName || user.employeeId || "Team member",
+  ]));
+  return reports.map((report) => {
+    const json = typeof report.toObject === "function" ? report.toObject() : report;
+    return {
+      ...json,
+      history: (json.history ?? []).map((entry: { actor?: unknown; actorName?: string }) => ({
+        ...entry,
+        actorName: entry.actorName || names.get(String(entry.actor)) || "Team member",
+      })),
+    };
+  });
+}
+
 function addHistory(
   report: any,
   req: Request,
@@ -176,7 +202,7 @@ dailyReportRoutes.get("/", requireAuth, async (req, res) => {
     .populate("user", "fullName employeeId role")
     .populate("reviewedBy", "fullName role")
     .populate("expenses", "amount category expenseDate approvalStatus");
-  return ok(res, reports);
+  return ok(res, await withHistoryNames(reports));
 });
 
 dailyReportRoutes.post("/", requireAuth, async (req, res) => {

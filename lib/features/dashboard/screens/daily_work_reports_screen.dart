@@ -615,9 +615,9 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
                   for (final entry in report.history.reversed)
                     ListTile(
                       dense: true,
-                      title: Text('${entry['action'] ?? 'Updated'}'),
+                      title: Text(_historyActor(entry)),
                       subtitle: Text(
-                        '${entry['actorRole'] ?? ''} · ${entry['at'] ?? ''}',
+                        '${_historyAction(entry)} · ${entry['at'] ?? ''}',
                       ),
                     ),
                 ],
@@ -636,6 +636,19 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
       style: TextStyle(color: AppColors.white.withValues(alpha: 0.72)),
     ),
   );
+
+  String _historyActor(Map<String, dynamic> entry) {
+    final name = entry['actorName'];
+    if (name is String && name.trim().isNotEmpty) return name.trim();
+    final role = entry['actorRole'];
+    if (role is String && role.trim().isNotEmpty) return role.trim();
+    return 'Team member';
+  }
+
+  String _historyAction(Map<String, dynamic> entry) {
+    final action = '${entry['action'] ?? 'Updated'}'.replaceAll('_', ' ');
+    return action.isEmpty ? 'Updated' : action;
+  }
 
   String _dateLabel(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-'

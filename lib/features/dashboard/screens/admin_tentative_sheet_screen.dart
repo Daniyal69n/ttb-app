@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
@@ -7,6 +6,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/tentative_sheet.dart';
 import '../services/tentative_sheet_pdf_generator.dart';
+import '../widgets/zoomable_pdf_page.dart';
 import '../services/tentative_sheet_service.dart';
 import '../widgets/notification_popup_host.dart';
 
@@ -146,8 +146,10 @@ class AdminDashboardScreen extends StatelessWidget {
               ).pushNamed(AppRoutes.dailyWorkReports, arguments: session),
             ),
           ),
-          const SizedBox(height: 12),
-          const _BackendNotice(),
+          if (sheetService is UnconfiguredTentativeSheetService) ...[
+            const SizedBox(height: 12),
+            const _BackendNotice(),
+          ],
         ],
       ),
     ),
@@ -181,19 +183,10 @@ class TentativeSheetManagementScreen extends StatelessWidget {
       );
       return;
     }
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.darkSurface,
-      builder: (context) => SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.9,
-        child: PdfPreview(
-          build: (_) => const TentativeSheetPdfGenerator().generate(sheet),
-          canChangeOrientation: false,
-          canChangePageFormat: false,
-          pdfFileName: '${_fileStem(sheet)}.pdf',
-        ),
-      ),
+    await openZoomablePdf(
+      context,
+      title: sheet.title,
+      bytes: const TentativeSheetPdfGenerator().generate(sheet),
     );
   }
 
@@ -548,21 +541,10 @@ class _TentativeSheetEditorScreenState
 
   Future<void> _preview() async {
     final document = _document();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.darkSurface,
-      builder: (context) => SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.9,
-        child: PdfPreview(
-          build: (_) => _generator.generate(document),
-          canChangeOrientation: false,
-          canChangePageFormat: false,
-          allowPrinting: true,
-          allowSharing: true,
-          pdfFileName: '${_fileStem(document)}.pdf',
-        ),
-      ),
+    await openZoomablePdf(
+      context,
+      title: document.title,
+      bytes: _generator.generate(document),
     );
   }
 
@@ -1009,8 +991,10 @@ class _TentativeSheetEditorScreenState
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          const _BackendNotice(),
+          if (widget.service is UnconfiguredTentativeSheetService) ...[
+            const SizedBox(height: 10),
+            const _BackendNotice(),
+          ],
         ],
       ),
     ),

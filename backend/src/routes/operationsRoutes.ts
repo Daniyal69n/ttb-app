@@ -911,7 +911,7 @@ operationsRoutes.post("/sheets/:id/publish", requireAuth, requireRoles("Tentativ
   sheet.status = "Published";
   sheet.publishedAt = new Date();
   await sheet.save();
-  const employees = await User.find({ role: "Employee", status: "Approved" }).select("_id").lean();
+  const employees = await User.find({ status: "Approved" }).select("_id").lean();
   if (employees.length) {
     await Notification.insertMany(employees.map((employee) => ({
       recipient: employee._id,

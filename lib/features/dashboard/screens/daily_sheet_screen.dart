@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/daily_sheet.dart';
 import '../services/daily_sheet_service.dart';
+import '../widgets/zoomable_pdf_page.dart';
 
 class DailySheetScreen extends StatefulWidget {
   const DailySheetScreen({
@@ -20,14 +20,31 @@ class DailySheetScreen extends StatefulWidget {
   State<DailySheetScreen> createState() => _DailySheetScreenState();
 }
 
-class _DailySheetScreenState extends State<DailySheetScreen> {
+class _DailySheetScreenState extends State<DailySheetScreen>
+    with WidgetsBindingObserver {
   late Stream<List<DailySheet>> _sheetsStream;
   String? _downloadingSheetId;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sheetsStream = _watchSheets();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _reload();
+  }
+
+  void _reload() {
+    setState(() => _sheetsStream = _watchSheets());
   }
 
   @override
@@ -65,20 +82,10 @@ class _DailySheetScreenState extends State<DailySheetScreen> {
     try {
       final bytes = await widget.service.loadPublishedPdf(sheet);
       if (!mounted) return;
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: AppColors.darkSurface,
-        builder: (context) => SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.9,
-          child: PdfPreview(
-            build: (_) async => bytes,
-            canChangeOrientation: false,
-            canChangePageFormat: false,
-            pdfFileName:
-                '${_downloadFileName(sheet).replaceAll('.pdf', '')}.pdf',
-          ),
-        ),
+      await openZoomablePdf(
+        context,
+        title: sheet.title,
+        bytes: Future.value(bytes),
       );
     } on DailySheetFileException catch (error) {
       if (mounted) _showMessage('Preview unavailable: ${error.message}');
@@ -139,7 +146,10 @@ class _DailySheetScreenState extends State<DailySheetScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
+    return RefreshIndicator(
+      onRefresh: () async => _reload(),
+      child: SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
       child: Center(
         child: ConstrainedBox(
@@ -202,6 +212,7 @@ class _DailySheetScreenState extends State<DailySheetScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }
