@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { z } from "zod";
-import { env } from "../config/env.js";
+import { cloudinarySdkConfig, env } from "../config/env.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import {
   AttendanceDay, AttendanceSession, AuditLog, DailyWorkReport, DeviceBindingRequest, Expense,
@@ -17,7 +17,7 @@ import { pakistanDateKey } from "../utils/date.js";
 import { fail, ok } from "../utils/http.js";
 
 export const operationsRoutes = Router();
-cloudinary.config(env.cloudinary);
+cloudinary.config(cloudinarySdkConfig);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 class DevicePolicyError extends Error {
   constructor(
@@ -1123,10 +1123,15 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
   if (!req.file) return fail(res, 400, "Receipt is required", "VALIDATION_ERROR");
   if (!["image/jpeg", "image/png", "image/webp"].includes(req.file.mimetype)) return fail(res, 400, "Only JPEG, PNG or WebP receipts are allowed", "INVALID_FILE");
   if (!env.cloudinary.cloudName || !env.cloudinary.apiKey || !env.cloudinary.apiSecret) return fail(res, 503, "Cloudinary is not configured", "SERVICE_UNAVAILABLE");
-  const uploaded = await new Promise<any>((resolve, reject) => {
-    const stream = cloudinary.uploader.upload_stream({ folder: "ttb-expenses", resource_type: "image" }, (error, result) => error ? reject(error) : resolve(result));
-    stream.end(req.file!.buffer);
-  });
+  let uploaded: any;
+  try {
+    uploaded = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream({ folder: "ttb-expenses", resource_type: "image" }, (error, result) => error ? reject(error) : resolve(result));
+      stream.end(req.file!.buffer);
+    });
+  } catch {
+    return fail(res, 503, "Receipt upload is unavailable.", "SERVICE_UNAVAILABLE");
+  }
   const expense = await Expense.create({
     employee: req.auth!.userId, amount: parsed.data.amount, expenseType: parsed.data.expenseType,
     category: parsed.data.category,

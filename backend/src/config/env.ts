@@ -28,8 +28,16 @@ export const env = {
   webauthnRpId: process.env.WEBAUTHN_RP_ID?.trim() || "",
   webauthnOrigins: (process.env.WEBAUTHN_ORIGINS || "").split(",").map((origin) => origin.trim()).filter(Boolean),
   cloudinary: {
-    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
-    apiKey: process.env.CLOUDINARY_API_KEY,
-    apiSecret: process.env.CLOUDINARY_API_SECRET,
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME?.trim(),
+    apiKey: process.env.CLOUDINARY_API_KEY?.trim(),
+    apiSecret: process.env.CLOUDINARY_API_SECRET?.trim(),
   },
+};
+
+// The Cloudinary SDK reads snake_case keys. camelCase values are ignored and
+// uploads fail with "Must supply api_key".
+export const cloudinarySdkConfig = {
+  cloud_name: env.cloudinary.cloudName,
+  api_key: env.cloudinary.apiKey,
+  api_secret: env.cloudinary.apiSecret,
 };

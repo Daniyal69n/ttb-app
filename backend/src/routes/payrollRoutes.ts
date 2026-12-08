@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { z } from "zod";
-import { env } from "../config/env.js";
+import { cloudinarySdkConfig, env } from "../config/env.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import {
   AttendanceDay,
@@ -28,7 +28,7 @@ import { fail, ok } from "../utils/http.js";
 
 export const payrollRoutes = Router();
 payrollRoutes.use(requireAuth, requireRoles("CEO Super Admin"));
-cloudinary.config(env.cloudinary);
+cloudinary.config(cloudinarySdkConfig);
 
 const upload = multer({
   storage: multer.memoryStorage(),
