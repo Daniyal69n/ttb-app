@@ -227,6 +227,12 @@ class _FakeLeaveManagementService implements LeaveManagementService {
   }) => throw UnimplementedError();
 
   @override
+  Future<void> requestApprovedLeaveChange({
+    required String applicationId,
+    required String reason,
+  }) => throw UnimplementedError();
+
+  @override
   Future<LeaveApplication> decideApproval({
     required String approverId,
     required String applicationId,
@@ -898,7 +904,7 @@ void main() {
       await tester.tap(find.text('Check In').last);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Check Out'), findsOneWidget);
-      expect(find.text('2 sessions today'), findsOneWidget);
+      expect(find.text('2 jobs today'), findsOneWidget);
       expect(service.locationReads, 4);
 
       await tester.ensureVisible(find.text('Check Out'));
@@ -907,8 +913,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(find.text('Today’s Expenses'), findsNothing);
-      expect(find.textContaining('Session 2 complete'), findsOneWidget);
-      expect(find.text('2 sessions today'), findsOneWidget);
+      expect(find.textContaining('Job 2 complete'), findsOneWidget);
+      expect(find.text('2 jobs today'), findsOneWidget);
       expect(service.locationReads, 5);
       expect(tester.takeException(), isNull);
     },

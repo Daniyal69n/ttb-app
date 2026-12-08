@@ -150,6 +150,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
       });
       if (_todayAttendance?.checkOutAt == null && restored.isNotEmpty) {
         _workingTimer?.cancel();
+        _clock = DateTime.now();
         _workingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
           if (mounted) setState(() => _clock = DateTime.now());
         });
@@ -516,6 +517,30 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     try {
       final sessionCode = await _chooseSessionCode();
       if (!mounted || sessionCode == null) return;
+      final minutesNow = DateTime.now().hour * 60 + DateTime.now().minute;
+      if (minutesNow > 11 * 60) {
+        final allowLate = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Late check-in'),
+            content: const Text(
+              'Attendance check-in is 9:00 AM to 11:00 AM. After 11:00 AM '
+              'this check-in needs GM, Admin, or Director approval.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Submit for approval'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || allowLate != true) return;
+      }
       final capture = await _captureLocation();
       if (!mounted) return;
       final confirmed = await _confirmLocation(
@@ -545,6 +570,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
         _attendanceIntegrationError = null;
       });
       _workingTimer?.cancel();
+      _clock = DateTime.now();
       _workingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) setState(() => _clock = DateTime.now());
       });
@@ -828,14 +854,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
                               _sameDay(session.checkInAt, DateTime.now()),
                         )
                         .length,
-                    totalWorkingTime: _todaySessions.fold(
-                      Duration.zero,
-                      (total, session) =>
-                          total +
-                          (session.checkOutAt ?? _clock).difference(
-                            session.checkInAt,
-                          ),
-                    ),
+                    totalWorkingTime: _currentJobDuration(),
                     isBusy: _isCapturingLocation,
                     onCheckIn: () => _checkIn(records),
                     onCheckOut: _checkOut,
@@ -918,6 +937,13 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
         );
       },
     );
+  }
+
+  Duration _currentJobDuration() {
+    final current = _attendanceForAction;
+    if (current == null) return Duration.zero;
+    final elapsed = (current.checkOutAt ?? _clock).difference(current.checkInAt);
+    return elapsed.isNegative ? Duration.zero : elapsed;
   }
 
   _LiveAttendance? get _attendanceForAction {
@@ -1740,7 +1766,7 @@ class _AttendanceSessionDetails extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Session $number',
+                  'Job $number',
                   style: const TextStyle(
                     color: AppColors.white,
                     fontSize: 12,
@@ -1758,7 +1784,7 @@ class _AttendanceSessionDetails extends StatelessWidget {
           ),
           _DetailRow(
             icon: Icons.work_outline_rounded,
-            label: 'Session status',
+            label: 'Job status',
             value: '${session.companyCode.code} · ${session.companyCode.label}',
           ),
           _DetailRow(
@@ -1939,7 +1965,7 @@ class _AttendanceActionCard extends StatelessWidget {
                 ),
                 Expanded(
                   child: _SmallMetric(
-                    label: sessionCount > 1 ? 'TOTAL TODAY' : 'WORKING TIME',
+                    label: 'WORKING TIME',
                     value: _durationLabel(totalWorkingTime),
                   ),
                 ),
@@ -1948,7 +1974,7 @@ class _AttendanceActionCard extends StatelessWidget {
             const SizedBox(height: 8),
             if (sessionCount > 1) ...[
               Text(
-                '$sessionCount sessions today',
+                '$sessionCount jobs today',
                 style: TextStyle(
                   color: AppColors.white.withValues(alpha: 0.55),
                   fontSize: 11,
@@ -1976,9 +2002,9 @@ class _AttendanceActionCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    'Session $sessionCount complete · '
+                    'Job $sessionCount complete · '
                     '${_timeLabel(checkOutAt)}. You can check in again '
-                    'when you start your next work session.',
+                    'when you start your next job.',
                     style: const TextStyle(
                       color: Color(0xFF7DE0B0),
                       fontSize: 12,
@@ -2503,7 +2529,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
 
   void _addExpense() {
     if (_expenseType == null) {
-      setState(() => _validationError = 'Choose OPEX or CAPEX first.');
+      setState(() => _validationError = 'Choose OEX, CAPEX, or OTHER first.');
       return;
     }
     setState(() {
@@ -2529,7 +2555,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
 
   Future<void> _submitExpense() async {
     if (_expenseType == null) {
-      setState(() => _validationError = 'Choose OPEX or CAPEX first.');
+      setState(() => _validationError = 'Choose OEX, CAPEX, or OTHER first.');
       return;
     }
     if (_drafts.isEmpty) {
@@ -2732,7 +2758,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                     return Expanded(
                       child: Padding(
                         padding: EdgeInsets.only(
-                          right: type == _ExpenseType.opex ? 8 : 0,
+                          right: type == _ExpenseType.other ? 0 : 6,
                         ),
                         child: InkWell(
                           key: ValueKey('expense-type-${type.name}'),
@@ -3140,8 +3166,9 @@ class _CheckoutSubmission {
 }
 
 enum _ExpenseType {
-  opex('OPEX', 'Operational expenditure'),
-  capex('CAPEX', 'Capital expenditure');
+  oex('OEX', 'Operating expense'),
+  capex('CAPEX', 'Capital expenditure'),
+  other('OTHER', 'Other expense');
 
   const _ExpenseType(this.label, this.description);
 

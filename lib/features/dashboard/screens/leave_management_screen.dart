@@ -1,4 +1,6 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../auth/models/auth_session.dart';
@@ -156,8 +158,61 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
             application.status == LeaveStatus.pending &&
             policy?.allowPendingCancellation == true,
         onCancel: () => _cancelApplication(application),
+        onRequestChange: application.status == LeaveStatus.approved
+            ? () => _requestLeaveChange(application)
+            : null,
       ),
     );
+  }
+
+  Future<void> _requestLeaveChange(LeaveApplication application) async {
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Locked leave plan'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'This leave is approved, so the calendar is locked. A change needs GM, Admin, or Director approval.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              decoration: const InputDecoration(labelText: 'Reason for change'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Request approval'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || reason == null || reason.length < 3) return;
+    try {
+      await widget.service.requestApprovedLeaveChange(
+        applicationId: application.id,
+        reason: reason,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Change request sent for approval.')),
+        );
+      }
+    } on LeaveManagementServiceException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
   }
 
   Future<void> _cancelApplication(LeaveApplication application) async {
@@ -1643,6 +1698,9 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
   int? _endMinuteOfDay;
   String? _error;
   bool _isSubmitting = false;
+  Uint8List? _doctorBytes;
+  String? _doctorName;
+  String? _doctorContentType;
 
   @override
   void dispose() {
@@ -1738,6 +1796,27 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     });
   }
 
+  Future<void> _pickDoctorNote() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'pdf'],
+    );
+    final file = result.isEmpty ? null : result.first;
+    if (!mounted || file == null) return;
+    final bytes = await file.readAsBytes();
+    final extension = file.extension?.toLowerCase();
+    setState(() {
+      _doctorBytes = bytes;
+      _doctorName = file.name;
+      _doctorContentType = extension == 'pdf'
+          ? 'application/pdf'
+          : extension == 'png'
+          ? 'image/png'
+          : 'image/jpeg';
+      _error = null;
+    });
+  }
+
   Future<void> _pickTime({required bool isStart}) async {
     final current = isStart ? _startMinuteOfDay : _endMinuteOfDay;
     final initial = current == null
@@ -1806,8 +1885,16 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       }
     } else if (_dates.isEmpty || _totalDays <= 0) {
       return 'Select at least one leave day.';
-    } else if (_dates.length > 5) {
+    } else if (_type == LeaveType.sick &&
+        _dates.length > 4 &&
+        _doctorBytes == null) {
+      return 'Sick leave longer than 4 days needs a doctor attachment.';
+    } else if (_type != LeaveType.casual &&
+        _type != LeaveType.sick &&
+        _dates.length > 5) {
       return 'Continuous leave cannot exceed 5 calendar days.';
+    } else if (_dates.length > 31) {
+      return 'Leave cannot exceed 31 calendar days.';
     }
     if (_reasonController.text.trim().isEmpty) {
       return 'Enter a reason for your leave application.';
@@ -1840,6 +1927,32 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       setState(() => _error = validation);
       return;
     }
+    final needsExecutiveExtension =
+        _type == LeaveType.casual && _dates.length > 4;
+    if (needsExecutiveExtension) {
+      final allow = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Casual leave extension'),
+          content: const Text(
+            'Casual leave is limited to 4 calendar days, including Sundays '
+            'and gazetted holidays. A longer extension cannot be applied '
+            'without GM, Admin, or Director approval.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Request approval'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || allow != true) return;
+    }
     final draft = LeaveApplicationDraft(
       employeeId: widget.employeeId,
       type: _type,
@@ -1847,6 +1960,10 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       reason: _reasonController.text.trim(),
       startMinuteOfDay: _type == LeaveType.shortTime ? _startMinuteOfDay : null,
       endMinuteOfDay: _type == LeaveType.shortTime ? _endMinuteOfDay : null,
+      executiveExtension: needsExecutiveExtension,
+      doctorAttachmentName: _doctorName,
+      doctorAttachmentContentType: _doctorContentType,
+      doctorAttachmentBytes: _doctorBytes,
     );
     final confirmed = await showDialog<bool>(
       context: context,
@@ -2003,6 +2120,17 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                           ),
                         ],
                       ),
+                    if (_type == LeaveType.sick) ...[
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: _pickDoctorNote,
+                        icon: const Icon(Icons.attach_file_rounded),
+                        label: Text(
+                          _doctorName ??
+                              'Attach doctor note (required after 4 days)',
+                        ),
+                      ),
+                    ],
                     if (_type == LeaveType.shortTime) ...[
                       const SizedBox(height: 10),
                       Row(
@@ -2389,12 +2517,14 @@ class _LeaveDetailsSheet extends StatelessWidget {
     required this.policy,
     required this.canCancel,
     required this.onCancel,
+    this.onRequestChange,
   });
 
   final LeaveApplication application;
   final LeavePolicy? policy;
   final bool canCancel;
   final VoidCallback onCancel;
+  final VoidCallback? onRequestChange;
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -2537,6 +2667,19 @@ class _LeaveDetailsSheet extends StatelessWidget {
               subtitle: 'Pending approval',
               color: const Color(0xFFFFB454),
             ),
+          if (onRequestChange != null) ...[
+            const SizedBox(height: 18),
+            const Text(
+              'Approved leave locks this calendar. Changing the plan needs GM, Admin, or Director approval.',
+              style: TextStyle(color: Color(0xFFFFD18B), fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: onRequestChange,
+              icon: const Icon(Icons.lock_outline_rounded),
+              label: const Text('Request leave change'),
+            ),
+          ],
           if (canCancel && policy?.allowPendingCancellation == true) ...[
             const SizedBox(height: 18),
             OutlinedButton.icon(

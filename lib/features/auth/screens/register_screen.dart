@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
@@ -52,6 +53,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _isLoading = false;
   String? _feedbackMessage;
   bool _feedbackIsSuccess = false;
+  Uint8List? _photoBytes;
+  String? _photoName;
 
   @override
   void initState() {
@@ -160,6 +163,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _register() async {
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
+    if (_photoBytes == null) {
+      setState(() {
+        _feedbackIsSuccess = false;
+        _feedbackMessage = 'Add a profile photo before creating the account.';
+      });
+      return;
+    }
 
     setState(() {
       _isLoading = true;
@@ -177,6 +187,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
           role: UserRole.employee,
         ),
         password: _passwordController.text,
+        photoBytes: _photoBytes,
+        photoName: _photoName,
+        photoContentType: _photoName?.toLowerCase().endsWith('.png') == true
+            ? 'image/png'
+            : 'image/jpeg',
       );
       if (!mounted) return;
 
@@ -202,6 +217,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
         setState(() => _isLoading = false);
       }
     }
+  }
+
+  Future<void> _pickPhoto() async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 70,
+    );
+    if (!mounted || image == null) return;
+    final bytes = await image.readAsBytes();
+    setState(() {
+      _photoBytes = bytes;
+      _photoName = image.name;
+      _feedbackMessage = null;
+    });
   }
 
   void _returnToLogin() {
@@ -358,6 +387,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                           validator: _validateCnic,
                                           onFieldSubmitted: (_) =>
                                               _passwordFocusNode.requestFocus(),
+                                        ),
+                                        const SizedBox(height: 15),
+                                        OutlinedButton.icon(
+                                          onPressed: _isLoading ? null : _pickPhoto,
+                                          icon: const Icon(Icons.photo_camera_outlined),
+                                          label: Text(
+                                            _photoName ?? 'Add profile photo (required)',
+                                          ),
                                         ),
                                         const SizedBox(height: 15),
                                         AuthPasswordField(

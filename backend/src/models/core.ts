@@ -19,6 +19,7 @@ const userSchema = new Schema({
     address: String,
     emergencyContactName: String,
     emergencyContactPhone: String,
+    photo: { publicId: String, secureUrl: String, uploadedAt: Date },
   },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: Roles, required: true, index: true },
@@ -91,6 +92,8 @@ const attendanceSessionSchema = new Schema({
   checkInLocation: { latitude: Number, longitude: Number, address: String, accuracy: Number },
   checkOutLocation: { latitude: Number, longitude: Number, address: String, accuracy: Number },
   workingMinutes: { type: Number, default: 0 },
+  lateApprovalStatus: { type: String, enum: ["Pending", "Approved", "Rejected"] },
+  lateApprovalReason: String,
 }, { timestamps: true });
 export const AttendanceSession = mongoose.models.AttendanceSession || mongoose.model("AttendanceSession", attendanceSessionSchema);
 
@@ -142,6 +145,15 @@ export const LeaveApplication = mongoose.models.LeaveApplication || mongoose.mod
   approver: { type: Schema.Types.ObjectId, ref: "User" },
   decidedAt: Date,
   reasonForDecision: String,
+  executiveApprovalRequired: { type: Boolean, default: false },
+  calendarLocked: { type: Boolean, default: false },
+  doctorNote: { publicId: String, secureUrl: String, originalName: String },
+  changeRequest: {
+    status: { type: String, enum: ["Pending", "Approved", "Rejected"] },
+    reason: String,
+    requestedAt: Date,
+    decidedAt: Date,
+  },
 }, { timestamps: true }));
 
 export const TentativeSheet = mongoose.models.TentativeSheet || mongoose.model("TentativeSheet", new Schema({
@@ -203,7 +215,7 @@ export const ItemReturn = mongoose.models.ItemReturn || mongoose.model("ItemRetu
 export const Expense = mongoose.models.Expense || mongoose.model("Expense", new Schema({
   employee: ref("User"),
   amount: { type: Number, required: true, min: 0 },
-  expenseType: { type: String, enum: ["OPEX", "CAPEX"], default: "OPEX" },
+  expenseType: { type: String, enum: ["OPEX", "OEX", "CAPEX", "OTHER"], default: "OPEX" },
   category: { type: String, required: true },
   description: String,
   expenseDate: { type: String, required: true },

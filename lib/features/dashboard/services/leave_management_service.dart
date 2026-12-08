@@ -15,6 +15,11 @@ abstract interface class LeaveManagementService {
     required String applicationId,
   });
 
+  Future<void> requestApprovedLeaveChange({
+    required String applicationId,
+    required String reason,
+  });
+
   Future<LeaveApplication> decideApproval({
     required String approverId,
     required String applicationId,
@@ -66,6 +71,12 @@ class UnconfiguredLeaveManagementService implements LeaveManagementService {
   Future<LeaveApplication> cancelApplication({
     required String employeeId,
     required String applicationId,
+  }) => Future.error(const LeaveManagementServiceUnavailableException());
+
+  @override
+  Future<void> requestApprovedLeaveChange({
+    required String applicationId,
+    required String reason,
   }) => Future.error(const LeaveManagementServiceUnavailableException());
 
   @override

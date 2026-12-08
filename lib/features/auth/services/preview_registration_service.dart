@@ -12,6 +12,9 @@ class PreviewRegistrationService implements RegistrationService {
   Future<RegistrationResult> registerEmployee({
     required EmployeeRegistrationProfile profile,
     required String password,
+    List<int>? photoBytes,
+    String? photoName,
+    String? photoContentType,
   }) async {
     late final AccountApprovalRequest request;
     try {

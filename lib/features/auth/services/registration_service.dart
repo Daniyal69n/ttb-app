@@ -22,5 +22,8 @@ abstract interface class RegistrationService {
   Future<RegistrationResult> registerEmployee({
     required EmployeeRegistrationProfile profile,
     required String password,
+    List<int>? photoBytes,
+    String? photoName,
+    String? photoContentType,
   });
 }

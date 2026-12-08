@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../core/network/api_client.dart';
 import '../models/leave_management_data.dart';
 import 'leave_management_service.dart';
@@ -38,6 +40,13 @@ class ApiLeaveManagementService implements LeaveManagementService {
             )
             .toList(),
         'reason': draft.reason,
+        if (draft.executiveExtension) 'executiveExtension': true,
+        if (draft.doctorAttachmentBytes != null)
+          'doctorAttachment': {
+            'fileName': draft.doctorAttachmentName,
+            'contentType': draft.doctorAttachmentContentType,
+            'dataBase64': base64Encode(draft.doctorAttachmentBytes!),
+          },
         if (draft.startMinuteOfDay != null)
           'fromTime': _timeKey(draft.startMinuteOfDay!),
         if (draft.endMinuteOfDay != null)
@@ -61,6 +70,20 @@ class ApiLeaveManagementService implements LeaveManagementService {
         authenticated: true,
       );
       return _application(_map(response['data']), null);
+    } on ApiException catch (error) {
+      throw LeaveManagementServiceException(error.message);
+    }
+  }
+
+  @override
+  Future<void> requestApprovedLeaveChange({
+    required String applicationId,
+    required String reason,
+  }) async {
+    try {
+      await ApiClient.instance.post('/leave/$applicationId/change-request', {
+        'reason': reason,
+      }, authenticated: true);
     } on ApiException catch (error) {
       throw LeaveManagementServiceException(error.message);
     }

@@ -13,7 +13,8 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import { env } from "../config/env.js";
+import { v2 as cloudinary } from "cloudinary";
+import { cloudinarySdkConfig, env } from "../config/env.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { AccountApproval, AuditLog, DeviceChallenge, Notification, RegisteredDevice, DeviceBindingRequest, Roles, User } from "../models/core.js";
 import { accessToken, hashPassword, isCurrentAuthVersion, refreshToken, verifyPassword } from "../services/authService.js";
@@ -22,6 +23,7 @@ import { canAddCEODevice, deviceRequestType } from "../services/devicePolicy.js"
 import { fail, ok } from "../utils/http.js";
 
 export const authRoutes = Router();
+cloudinary.config(cloudinarySdkConfig);
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
 const deviceChallengeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const registrationLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
@@ -35,6 +37,11 @@ const registrationSchema = z.object({
   cnic: z.string().regex(/^\d{5}-?\d{7}-?\d$/),
   password: z.string().min(8).max(128),
   confirmPassword: z.string(),
+  photo: z.object({
+    fileName: z.string().trim().min(1).max(180),
+    contentType: z.enum(["image/jpeg", "image/png"]),
+    dataBase64: z.string().min(16).max(12_000_000),
+  }),
 }).strict().refine((value) => value.password === value.confirmPassword, { message: "Passwords do not match", path: ["confirmPassword"] });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -108,10 +115,26 @@ authRoutes.post("/bootstrap/ceo", bootstrapLimiter, async (req, res) => {
 authRoutes.post("/register", registrationLimiter, async (req, res) => {
   const parsed = registrationSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, 400, parsed.error.issues[0].message, "VALIDATION_ERROR");
-  const { confirmPassword, password, ...fields } = parsed.data;
+  const { confirmPassword, password, photo, ...fields } = parsed.data;
   if (await User.exists({ $or: [{ email: fields.email }, { phone: fields.phone }, { cnic: fields.cnic }] })) return fail(res, 409, "Email, phone or CNIC already exists", "CONFLICT");
+  if (!env.cloudinary.cloudName || !env.cloudinary.apiKey || !env.cloudinary.apiSecret) {
+    return fail(res, 503, "Profile photo storage is not configured", "SERVICE_UNAVAILABLE");
+  }
+  const uploaded = await new Promise<any>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: "ttb-profiles", resource_type: "image" },
+      (error, result) => error ? reject(error) : resolve(result),
+    );
+    stream.end(Buffer.from(photo.dataBase64, "base64"));
+  });
   const passwordHash = await hashPassword(password);
-  const user = await User.create({ ...fields, passwordHash, role: "Employee", status: "Pending" });
+  const user = await User.create({
+    ...fields,
+    passwordHash,
+    role: "Employee",
+    status: "Pending",
+    profile: { photo: { publicId: uploaded.public_id, secureUrl: uploaded.secure_url, uploadedAt: new Date() } },
+  });
   const approval = await AccountApproval.create({ user: user._id, requestedRole: user.role, status: "Pending" });
   await Notification.create({
     recipient: user._id,

@@ -167,6 +167,10 @@ class LeaveApplicationDraft {
     required this.reason,
     this.startMinuteOfDay,
     this.endMinuteOfDay,
+    this.executiveExtension = false,
+    this.doctorAttachmentName,
+    this.doctorAttachmentContentType,
+    this.doctorAttachmentBytes,
   });
 
   final String employeeId;
@@ -175,6 +179,10 @@ class LeaveApplicationDraft {
   final String reason;
   final int? startMinuteOfDay;
   final int? endMinuteOfDay;
+  final bool executiveExtension;
+  final String? doctorAttachmentName;
+  final String? doctorAttachmentContentType;
+  final List<int>? doctorAttachmentBytes;
 
   DateTime get fromDate => dayBreakdown.first.date;
   DateTime get toDate => dayBreakdown.last.date;

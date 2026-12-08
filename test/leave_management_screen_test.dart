@@ -50,6 +50,12 @@ class _FakeLeaveService implements LeaveManagementService {
   }) => throw UnimplementedError();
 
   @override
+  Future<void> requestApprovedLeaveChange({
+    required String applicationId,
+    required String reason,
+  }) async {}
+
+  @override
   Future<LeaveApplication> decideApproval({
     required String approverId,
     required String applicationId,

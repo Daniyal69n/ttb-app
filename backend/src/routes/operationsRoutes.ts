@@ -12,8 +12,8 @@ import {
 } from "../models/core.js";
 import { attendanceRestoreQuery } from "../services/attendance.js";
 import { canAddCEODevice, canDecideDeviceRequest } from "../services/devicePolicy.js";
-import { calendarDaysBetween, leaveDaysForApplications, leaveDaysForYear } from "../services/leaveDuration.js";
-import { pakistanDateKey } from "../utils/date.js";
+import { calendarDaysBetween, leaveDaysForApplications, leaveDaysForYear, pairedHalfLeaveDays } from "../services/leaveDuration.js";
+import { attendanceNeedsExecutiveApproval, pakistanDateKey } from "../utils/date.js";
 import { fail, ok } from "../utils/http.js";
 
 export const operationsRoutes = Router();
@@ -264,11 +264,21 @@ operationsRoutes.post("/attendance/check-in", requireAuth, async (req, res) => {
   const existingOpen = await AttendanceSession.findOne({ user: req.auth!.userId, checkOutAt: { $exists: false } }).sort({ checkInAt: -1 });
   if (existingOpen) return fail(res, 409, "An attendance session is already open", "CONFLICT");
   const sessionType = req.auth!.role === "Employee" ? parsed.data.sessionType || "Normal" : "Normal";
+  const checkInAt = new Date();
+  const needsLateApproval = attendanceNeedsExecutiveApproval(checkInAt);
   const session = await AttendanceSession.create({
     user: req.auth!.userId, device: req.auth!.deviceId, sessionType,
-    checkInAt: new Date(),
+    checkInAt,
     checkInLocation: { latitude: parsed.data.latitude, longitude: parsed.data.longitude, accuracy: parsed.data.accuracy, address: parsed.data.address },
+    lateApprovalStatus: needsLateApproval ? "Pending" : undefined,
   });
+  if (needsLateApproval) {
+    const approvers = await User.find({ role: { $in: ["GM Admin", "CEO Super Admin"] }, status: "Approved" }).select("_id");
+    await Notification.create([
+      { recipient: req.auth!.userId, type: "LATE_CHECK_IN", title: "Late check-in submitted", message: "Check-in after 11:00 AM needs GM, Admin, or Director approval." },
+      ...approvers.map((approver) => ({ recipient: approver._id, type: "LATE_CHECK_IN", title: "Late check-in needs approval", message: "An employee checked in after 11:00 AM and needs approval." })),
+    ]);
+  }
   await AttendanceDay.findOneAndUpdate(
     { user: req.auth!.userId, date },
     { $setOnInsert: { user: req.auth!.userId, date, status: "Present" }, $addToSet: { sessions: session._id } },
@@ -588,6 +598,12 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
     reason: z.string().trim().min(1).max(2000),
     fromTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
     toTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+    executiveExtension: z.boolean().optional(),
+    doctorAttachment: z.object({
+      fileName: z.string().trim().min(1).max(180),
+      contentType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+      dataBase64: z.string().min(16).max(12_000_000),
+    }).optional(),
   }).strict().safeParse(req.body);
   if (!parsed.success) return fail(res, 400, parsed.error.issues[0].message, "VALIDATION_ERROR");
   const data = parsed.data;
@@ -614,9 +630,17 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
     dayKeys.length !== expectedDayKeys.length ||
     expectedDayKeys.some((date) => !dayKeys.includes(date))
   ) return fail(res, 400, "Leave day breakdown must include every date in the requested range", "VALIDATION_ERROR");
-  if (data.category !== "STL" && calendarDaysBetween(data.fromDate, data.toDate) > 5) {
+  const leaveSpan = calendarDaysBetween(data.fromDate, data.toDate);
+  if (data.category === "CL" && leaveSpan > 4 && !data.executiveExtension) {
+    return fail(res, 400, "Casual leave cannot exceed 4 calendar days, including Sundays and gazetted holidays. A longer extension needs GM, Admin, or Director approval.", "LEAVE_EXTENSION_APPROVAL_REQUIRED");
+  }
+  if (data.category === "SL" && leaveSpan > 4 && !data.doctorAttachment) {
+    return fail(res, 400, "Sick leave longer than 4 days requires a doctor attachment and GM, Admin, or Director approval.", "DOCTOR_ATTACHMENT_REQUIRED");
+  }
+  if (!["CL", "SL", "STL"].includes(data.category) && leaveSpan > 5) {
     return fail(res, 400, "Continuous leave cannot exceed 5 calendar days", "LEAVE_DURATION_EXCEEDED");
   }
+  if (leaveSpan > 31) return fail(res, 400, "Leave cannot exceed 31 calendar days", "LEAVE_DURATION_EXCEEDED");
 
   const policyRecord = await LeavePolicy.findOne({ key: "company" }).lean();
   const holidays: string[] = policyRecord?.holidays || [];
@@ -669,11 +693,27 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
     toDate: { $gte: data.fromDate },
   });
   if (overlapping) return fail(res, 409, "These dates overlap a pending or approved leave application", "LEAVE_DATE_CONFLICT");
-  const requestedDays = data.dayBreakdown.reduce((sum, day) =>
-    sum + (day.part === "fullDay" ? 1 : day.part ? 0.5 : 0), 0);
+  const requestedDays = pairedHalfLeaveDays(data.dayBreakdown.map((day) => day.part));
+  let doctorNote: { publicId: string; secureUrl: string; originalName: string } | undefined;
+  if (data.doctorAttachment) {
+    if (!env.cloudinary.cloudName || !env.cloudinary.apiKey || !env.cloudinary.apiSecret) {
+      return fail(res, 503, "Doctor attachment storage is not configured", "SERVICE_UNAVAILABLE");
+    }
+    const uploaded = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        { folder: "ttb-leave", resource_type: "auto" },
+        (error, result) => error ? reject(error) : resolve(result),
+      );
+      stream.end(Buffer.from(data.doctorAttachment!.dataBase64, "base64"));
+    });
+    doctorNote = { publicId: uploaded.public_id, secureUrl: uploaded.secure_url, originalName: data.doctorAttachment.fileName };
+  }
+  const { doctorAttachment: _doctorAttachment, executiveExtension: _executiveExtension, ...leaveFields } = data;
   const leave = await LeaveApplication.create({
     user: req.auth!.userId,
-    ...data,
+    ...leaveFields,
+    executiveApprovalRequired: data.category === "CL" && leaveSpan > 4 || data.category === "SL" && leaveSpan > 4,
+    doctorNote,
     durationMinutes: data.category === "STL"
       ? (Number(data.toTime!.slice(0, 2)) * 60 + Number(data.toTime!.slice(3))) -
         (Number(data.fromTime!.slice(0, 2)) * 60 + Number(data.fromTime!.slice(3)))
@@ -708,6 +748,28 @@ operationsRoutes.post("/leave/:id/cancel", requireAuth, async (req, res) => {
     newValue: { status: "Cancelled" },
     device: req.auth!.deviceId,
   });
+  return ok(res, application);
+});
+
+operationsRoutes.post("/leave/:id/change-request", requireAuth, async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid leave application ID", "VALIDATION_ERROR");
+  const parsed = z.object({ reason: z.string().trim().min(3).max(500) }).safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "A reason is required to change an approved leave plan", "VALIDATION_ERROR");
+  const application = await LeaveApplication.findOneAndUpdate(
+    { _id: req.params.id, user: req.auth!.userId, status: "Approved", calendarLocked: true, "changeRequest.status": { $ne: "Pending" } },
+    { $set: { changeRequest: { status: "Pending", reason: parsed.data.reason, requestedAt: new Date() } } },
+    { new: true },
+  );
+  if (!application) return fail(res, 409, "Approved leave is locked. Ask GM, Admin, or Director to approve a change.", "LEAVE_CALENDAR_LOCKED");
+  const approvers = await User.find({ role: { $in: ["GM Admin", "CEO Super Admin"] }, status: "Approved" }).select("_id");
+  if (approvers.length) {
+    await Notification.create(approvers.map((approver) => ({
+      recipient: approver._id,
+      type: "LEAVE_CHANGE_REQUEST",
+      title: "Leave change needs approval",
+      message: "An employee asked to change a locked leave plan.",
+    })));
+  }
   return ok(res, application);
 });
 
@@ -760,6 +822,7 @@ operationsRoutes.post("/leave/:id/decision", requireAuth, requireRoles("GM Admin
         approver: req.auth!.userId,
         reasonForDecision: parsed.data.reason,
         decidedAt: new Date(),
+        calendarLocked: parsed.data.decision === "Approved",
       },
     },
     { new: true },
@@ -1110,7 +1173,7 @@ operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, require
 operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async (req, res) => {
   const parsed = z.object({
     amount: z.coerce.number().positive().max(1000000000),
-    expenseType: z.enum(["OPEX", "CAPEX"]),
+    expenseType: z.enum(["OPEX", "OEX", "CAPEX", "OTHER"]),
     category: z.string().trim().min(1).max(80),
     description: z.string().trim().max(2000).optional(),
     expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

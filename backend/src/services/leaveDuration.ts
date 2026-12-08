@@ -15,6 +15,17 @@ const utcDate = (value: string) => {
 export const calendarDaysBetween = (fromDate: string, toDate: string) =>
   Math.floor((utcDate(toDate) - utcDate(fromDate)) / millisecondsPerDay) + 1;
 
+/** Two half-day leaves count as one complete leave day. A leftover half stays 0.5. */
+export const pairedHalfLeaveDays = (parts: Array<string | null | undefined>) => {
+  let fullDays = 0;
+  let halfDays = 0;
+  for (const part of parts) {
+    if (part === "firstHalf" || part === "secondHalf") halfDays += 1;
+    else if (part === "fullDay") fullDays += 1;
+  }
+  return fullDays + Math.floor(halfDays / 2) + (halfDays % 2) * 0.5;
+};
+
 export const leaveDaysForYear = (application: LeaveApplicationRange, year: number) => {
   const start = `${year}-01-01`;
   const end = `${year}-12-31`;
@@ -22,10 +33,11 @@ export const leaveDaysForYear = (application: LeaveApplicationRange, year: numbe
     ? application.dayBreakdown
     : [];
   if (breakdown.length) {
-    return breakdown.reduce((days, day) => {
-      if (day.date < start || day.date > end) return days;
-      return days + (day.part === "firstHalf" || day.part === "secondHalf" ? 0.5 : 1);
-    }, 0);
+    return pairedHalfLeaveDays(
+      breakdown
+        .filter((day) => day.date >= start && day.date <= end)
+        .map((day) => day.part),
+    );
   }
 
   const from = application.fromDate > start ? application.fromDate : start;

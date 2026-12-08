@@ -17,6 +17,7 @@ import '../services/leave_management_service.dart';
 import '../services/location_service.dart';
 import '../services/offline_place_lookup_service.dart';
 import '../widgets/employee_home_tab.dart';
+import '../widgets/notification_popup_host.dart';
 import 'daily_sheet_screen.dart';
 import 'employee_profile_tab.dart';
 import 'leave_management_screen.dart';
@@ -336,7 +337,8 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
   @override
   Widget build(BuildContext context) {
     final location = _location;
-    return Scaffold(
+    return NotificationPopupHost(
+      child: Scaffold(
       backgroundColor: AppColors.black,
       body: Container(
         decoration: const BoxDecoration(
@@ -439,6 +441,7 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
                 ),
               ],
             ),
+      ),
     );
   }
 }

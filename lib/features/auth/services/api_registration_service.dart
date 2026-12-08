@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../core/network/api_client.dart';
 import '../models/auth_session.dart';
 import '../models/employee_registration_profile.dart';
@@ -10,11 +12,20 @@ class ApiRegistrationService implements RegistrationService {
   Future<RegistrationResult> registerEmployee({
     required EmployeeRegistrationProfile profile,
     required String password,
+    List<int>? photoBytes,
+    String? photoName,
+    String? photoContentType,
   }) async {
     if (profile.role != UserRole.employee) {
       throw const RegistrationException(
         code: RegistrationErrorCode.unknown,
         message: 'Only employee self-registration is allowed.',
+      );
+    }
+    if (photoBytes == null || photoName == null || photoContentType == null) {
+      throw const RegistrationException(
+        code: RegistrationErrorCode.unknown,
+        message: 'A profile photo is required.',
       );
     }
     try {
@@ -25,6 +36,11 @@ class ApiRegistrationService implements RegistrationService {
         'cnic': profile.cnicDigits,
         'password': password,
         'confirmPassword': password,
+        'photo': {
+          'fileName': photoName,
+          'contentType': photoContentType,
+          'dataBase64': base64Encode(photoBytes),
+        },
       });
       final data = response['data'] as Map<String, dynamic>;
       return RegistrationResult(
