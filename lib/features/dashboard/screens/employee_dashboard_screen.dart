@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../auth/models/auth_session.dart';
+import '../../auth/services/api_auth_service.dart';
 import '../models/employee_dashboard_data.dart';
 import '../models/employee_location.dart';
 import '../models/offline_place.dart';
@@ -320,6 +321,14 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
     Navigator.of(context).pushReplacementNamed(AppRoutes.login);
   }
 
+  Future<void> _signOut() async {
+    await const ApiAuthService().signOut();
+    if (!mounted) return;
+    Navigator.of(
+      context,
+    ).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+  }
+
   void _selectTab(int index) {
     setState(() => _selectedTab = index);
   }
@@ -367,6 +376,7 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
                         AppRoutes.notifications,
                         arguments: widget.session,
                       ),
+                      onSignOut: _signOut,
                     ),
                     MyAttendanceScreen(
                       session: widget.session,
@@ -388,6 +398,7 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
                     EmployeeProfileTab(
                       session: widget.session,
                       service: widget.profileService,
+                      onSignOut: _signOut,
                     ),
                   ],
                 ),

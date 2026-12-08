@@ -17,6 +17,7 @@ class EmployeeHomeTab extends StatefulWidget {
     required this.onDailyReportTap,
     required this.onExpenseTap,
     required this.onNotificationTap,
+    required this.onSignOut,
     this.place,
     this.placeLookupError,
     this.isLookingUpPlace = false,
@@ -31,6 +32,7 @@ class EmployeeHomeTab extends StatefulWidget {
   final VoidCallback onDailyReportTap;
   final VoidCallback onExpenseTap;
   final VoidCallback onNotificationTap;
+  final VoidCallback onSignOut;
 
   @override
   State<EmployeeHomeTab> createState() => _EmployeeHomeTabState();
@@ -195,6 +197,12 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
           tooltip: 'Notifications',
           onPressed: widget.onNotificationTap,
           icon: const Icon(Icons.notifications_none_rounded),
+        ),
+        IconButton(
+          key: const ValueKey('employee-sign-out'),
+          tooltip: 'Sign out',
+          onPressed: widget.onSignOut,
+          icon: const Icon(Icons.logout_rounded),
         ),
       ],
     );

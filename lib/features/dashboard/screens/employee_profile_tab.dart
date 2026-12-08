@@ -10,10 +10,12 @@ class EmployeeProfileTab extends StatefulWidget {
     super.key,
     required this.session,
     this.service = const ApiEmployeeProfileService(),
+    this.onSignOut,
   });
 
   final AuthSession session;
   final EmployeeProfileService service;
+  final VoidCallback? onSignOut;
 
   @override
   State<EmployeeProfileTab> createState() => _EmployeeProfileTabState();
@@ -247,6 +249,20 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (widget.onSignOut != null) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  key: const ValueKey('employee-profile-sign-out'),
+                  onPressed: widget.onSignOut,
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text('Sign out'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFFF8D8D),
+                    side: const BorderSide(color: Color(0xFFFF8D8D)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ],
               Text(
                 'Employee ID, email, department and position are managed by your organization. '
                 'Name and personal contact details are saved to your account.',

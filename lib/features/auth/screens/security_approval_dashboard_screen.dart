@@ -145,6 +145,13 @@ class _SecurityApprovalDashboardScreenState
               request.status == ApprovalDecisionStatus.pending &&
               request.role != UserRole.ceoSuperAdmin &&
               request.userId != widget.session.user.id,
+          decisionLockedMessage: request.status != ApprovalDecisionStatus.pending
+              ? null
+              : request.userId == widget.session.user.id
+              ? 'You cannot approve or reject your own account request.'
+              : request.role == UserRole.ceoSuperAdmin
+              ? 'CEO Super Admin accounts cannot be approved here.'
+              : null,
           onDetails: () => _showAccountDetails(request),
           onApprove: () => _decideAccount(request, approve: true),
           onReject: () => _decideAccount(request, approve: false),
@@ -174,6 +181,16 @@ class _SecurityApprovalDashboardScreenState
                   ? widget.session.user.role == UserRole.ceoSuperAdmin &&
                         request.userId == widget.session.user.id
                   : request.userId != widget.session.user.id),
+          decisionLockedMessage: request.status != ApprovalDecisionStatus.pending
+              ? null
+              : request.role == UserRole.ceoSuperAdmin &&
+                    (widget.session.user.role != UserRole.ceoSuperAdmin ||
+                        request.userId != widget.session.user.id)
+              ? 'Only the CEO Super Admin logged in on an active CEO device can approve or reject this request.'
+              : request.role != UserRole.ceoSuperAdmin &&
+                    request.userId == widget.session.user.id
+              ? 'You cannot approve or reject your own device request.'
+              : null,
           onDetails: () => _showDeviceDetails(request),
           onApprove: () => _decideDevice(request, approve: true),
           onReject: () => _decideDevice(request, approve: false),
@@ -437,6 +454,7 @@ class _AccountRequestCard extends StatelessWidget {
   const _AccountRequestCard({
     required this.request,
     required this.canDecide,
+    this.decisionLockedMessage,
     required this.onDetails,
     required this.onApprove,
     required this.onReject,
@@ -444,6 +462,7 @@ class _AccountRequestCard extends StatelessWidget {
 
   final AccountApprovalRequest request;
   final bool canDecide;
+  final String? decisionLockedMessage;
   final VoidCallback onDetails;
   final VoidCallback onApprove;
   final VoidCallback onReject;
@@ -463,7 +482,9 @@ class _AccountRequestCard extends StatelessWidget {
             label: 'Requested',
             value: _dateTime(request.requestedAt),
           ),
-          const _SampleTag(),
+          if (request.isPreview) const _SampleTag(),
+          if (!canDecide && decisionLockedMessage != null)
+            _DecisionLockedHint(message: decisionLockedMessage!),
           _RequestActions(
             canDecide: canDecide,
             onDetails: onDetails,
@@ -481,6 +502,7 @@ class _DeviceRequestCard extends StatelessWidget {
   const _DeviceRequestCard({
     required this.request,
     required this.canDecide,
+    this.decisionLockedMessage,
     required this.onDetails,
     required this.onApprove,
     required this.onReject,
@@ -488,6 +510,7 @@ class _DeviceRequestCard extends StatelessWidget {
 
   final DeviceBindingRequest request;
   final bool canDecide;
+  final String? decisionLockedMessage;
   final VoidCallback onDetails;
   final VoidCallback onApprove;
   final VoidCallback onReject;
@@ -531,7 +554,9 @@ class _DeviceRequestCard extends StatelessWidget {
                 ? 'No existing active device'
                 : 'Old device active · ${request.previousDevice!.model}',
           ),
-          const _SampleTag(),
+          if (request.isPreview) const _SampleTag(),
+          if (!canDecide && decisionLockedMessage != null)
+            _DecisionLockedHint(message: decisionLockedMessage!),
           _RequestActions(
             canDecide: canDecide,
             onDetails: onDetails,
@@ -712,6 +737,24 @@ class _SampleTag extends StatelessWidget {
         color: Color(0xFFFFD18B),
         fontSize: 9,
         fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
+class _DecisionLockedHint extends StatelessWidget {
+  const _DecisionLockedHint({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Text(
+      message,
+      style: const TextStyle(
+        color: Color(0xFFFFD18B),
+        fontSize: 11,
       ),
     ),
   );

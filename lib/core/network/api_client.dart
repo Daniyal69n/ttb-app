@@ -44,6 +44,37 @@ class _SecureApiTokenStore implements ApiTokenStore {
   Future<void> delete(String key) => _storage.delete(key: key);
 }
 
+const String productionApiBaseUrl =
+    'https://passionate-delight-production-51f35a6d.up.railway.app';
+
+const String emulatorApiBaseUrl = 'http://10.0.2.2:5000';
+
+bool apiHostIsDeviceLocal(String value) {
+  final host = Uri.tryParse(value.trim())?.host.toLowerCase() ?? '';
+  return host.isEmpty ||
+      host == '10.0.2.2' ||
+      host == 'localhost' ||
+      host == '127.0.0.1' ||
+      host == '0.0.0.0' ||
+      host == '::1' ||
+      host == '[::1]';
+}
+
+/// Release builds use the live HTTPS API. Debug builds keep the emulator
+/// host unless a non-local [API_BASE_URL] is provided at compile time.
+String resolveApiBaseUrl({
+  String fromEnvironment = const String.fromEnvironment('API_BASE_URL'),
+  bool isWeb = kIsWeb,
+  bool isRelease = kReleaseMode,
+}) {
+  final override = fromEnvironment.trim();
+  if (override.isNotEmpty && !(isRelease && apiHostIsDeviceLocal(override))) {
+    return override;
+  }
+  if (isWeb || isRelease) return productionApiBaseUrl;
+  return emulatorApiBaseUrl;
+}
+
 class ApiClient {
   ApiClient({
     String? baseUrl,
@@ -53,13 +84,7 @@ class ApiClient {
   }) : _tokenStore = tokenStore ?? const _SecureApiTokenStore(),
        _client = client ?? http.Client(),
        _onSessionExpired = onSessionExpired ?? returnToLogin,
-       baseUrl =
-           baseUrl ??
-           (const String.fromEnvironment('API_BASE_URL').isNotEmpty
-               ? const String.fromEnvironment('API_BASE_URL')
-               : kIsWeb
-               ? 'https://passionate-delight-production-51f35a6d.up.railway.app'
-               : 'http://10.0.2.2:5000');
+       baseUrl = baseUrl ?? resolveApiBaseUrl();
 
   static final ApiClient instance = ApiClient();
   final ApiTokenStore _tokenStore;
@@ -145,12 +170,7 @@ class ApiClient {
     String path, {
     bool authenticated = true,
     bool retrying = false,
-  }) => _request(
-    'GET',
-    path,
-    authenticated: authenticated,
-    retrying: retrying,
-  );
+  }) => _request('GET', path, authenticated: authenticated, retrying: retrying);
 
   Future<Map<String, dynamic>> _request(
     String method,

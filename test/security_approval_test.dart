@@ -434,4 +434,128 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('live CEO device request allows CEO approval and hides preview tag', (
+    tester,
+  ) async {
+    final liveCeoRequest = DeviceBindingRequest(
+      id: 'req-ceo-1',
+      userId: 'ceo-user-1',
+      employeeId: 'ceo-user-1',
+      fullName: 'Touqeer Irshad',
+      role: UserRole.ceoSuperAdmin,
+      device: const DeviceIdentity(
+        registrationId: 'dev-mobile-1',
+        model: 'TTB OpsDesk android',
+        androidVersion: 'android',
+        isPreview: false,
+      ),
+      requestedAt: DateTime(2026, 12, 7, 13, 45),
+      requestType: 'Initial',
+      isPreview: false,
+    );
+    final service = _FakeCeoLiveApprovalService(liveCeoRequest);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: SecurityApprovalDashboardScreen(
+          session: _session(UserRole.ceoSuperAdmin, 'ceo-user-1'),
+          securityService: service,
+          initialTab: SecurityApprovalTab.devices,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Touqeer Irshad'), findsOneWidget);
+    expect(find.text('PREVIEW DATA'), findsNothing);
+    expect(find.text('Approve Device'), findsOneWidget);
+    expect(find.text('Reject'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: SecurityApprovalDashboardScreen(
+          session: _session(UserRole.gmAdministrator, 'gm-user-1'),
+          securityService: service,
+          initialTab: SecurityApprovalTab.devices,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Approve Device'), findsNothing);
+    expect(
+      find.textContaining('Only the CEO Super Admin logged in on an active CEO device'),
+      findsOneWidget,
+    );
+  });
+}
+
+class _FakeCeoLiveApprovalService implements SecurityApprovalService {
+  _FakeCeoLiveApprovalService(this.request);
+
+  final DeviceBindingRequest request;
+
+  @override
+  Future<List<AccountApprovalRequest>> accountRequestsFor(AuthUser actor) async =>
+      const [];
+
+  @override
+  Future<List<RegisteredDevice>> activeDevicesFor(AuthUser actor) async =>
+      const [];
+
+  @override
+  Future<List<SecurityAuditEntry>> auditLogFor(AuthUser actor) async =>
+      const [];
+
+  @override
+  Future<bool> decideAccountRequest({
+    required String requestId,
+    required AuthUser actor,
+    required bool approve,
+    String? reason,
+  }) async => false;
+
+  @override
+  Future<bool> decideDeviceRequest({
+    required String requestId,
+    required AuthUser actor,
+    required bool approve,
+    String? reason,
+  }) async => true;
+
+  @override
+  Future<List<DeviceBindingRequest>> deviceRequestsFor(AuthUser actor) async =>
+      [request];
+
+  @override
+  Future<void> recordFailedLogin({
+    required String identifier,
+    required String reason,
+  }) async {}
+
+  @override
+  Future<void> revokeDevice({
+    required String deviceId,
+    required AuthUser actor,
+  }) async {}
+
+  @override
+  Future<AccountApprovalRequest> submitAccountRegistration(
+    EmployeeRegistrationProfile profile,
+  ) => throw UnimplementedError();
+
+  @override
+  Future<DeviceBindingRequest> submitDeviceBinding({
+    required AuthUser user,
+    required DeviceIdentity device,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<SecurityGateResult> verifyAccess({
+    required AuthUser user,
+    required String deviceRegistrationId,
+  }) async => const SecurityGateResult(status: SecurityGateStatus.approved);
 }
