@@ -7,6 +7,7 @@ import '../../auth/models/auth_session.dart';
 import '../models/leave_management_data.dart';
 import '../services/leave_management_service.dart';
 import 'attendance_oversight_screen.dart';
+import 'late_check_in_approvals_screen.dart';
 import 'leave_governance_screen.dart' show LeaveGovernanceScope;
 import 'leave_management_screen.dart';
 import '../widgets/notification_popup_host.dart';
@@ -119,6 +120,17 @@ class GmAdminDashboardScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
+          _GmFeatureCard(
+            icon: Icons.schedule_outlined,
+            title: 'Late Check-in Approvals',
+            subtitle: 'Approve or reject check-ins after 11:00 AM',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => LateCheckInApprovalsScreen(session: session),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           _GmFeatureCard(
             icon: Icons.fingerprint_rounded,
             title: 'My Staff Attendance',

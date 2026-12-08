@@ -7,6 +7,7 @@ import '../../auth/screens/security_approval_dashboard_screen.dart';
 import '../../auth/screens/admin_account_creation_screen.dart';
 import '../../auth/models/auth_session.dart';
 import 'attendance_oversight_screen.dart';
+import 'late_check_in_approvals_screen.dart';
 import 'admin_tentative_sheet_screen.dart';
 import 'ceo_account_management_screen.dart';
 import 'leave_management_screen.dart';
@@ -113,6 +114,17 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
             onTap: () => Navigator.of(
               context,
             ).pushNamed(AppRoutes.leaveManagement, arguments: session),
+          ),
+          _CeoModuleCard(
+            icon: Icons.schedule_outlined,
+            title: 'Late Check-in Approvals',
+            subtitle: 'Approve or reject check-ins after 11:00 AM',
+            detail: 'GM and CEO can decide pending late check-ins.',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => LateCheckInApprovalsScreen(session: session),
+              ),
+            ),
           ),
           _CeoModuleCard(
             icon: Icons.location_on_outlined,

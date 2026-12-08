@@ -94,6 +94,8 @@ const attendanceSessionSchema = new Schema({
   workingMinutes: { type: Number, default: 0 },
   lateApprovalStatus: { type: String, enum: ["Pending", "Approved", "Rejected"] },
   lateApprovalReason: String,
+  lateApprovedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  lateApprovedAt: Date,
 }, { timestamps: true });
 export const AttendanceSession = mongoose.models.AttendanceSession || mongoose.model("AttendanceSession", attendanceSessionSchema);
 

@@ -273,10 +273,20 @@ operationsRoutes.post("/attendance/check-in", requireAuth, async (req, res) => {
     lateApprovalStatus: needsLateApproval ? "Pending" : undefined,
   });
   if (needsLateApproval) {
-    const approvers = await User.find({ role: { $in: ["GM Admin", "CEO Super Admin"] }, status: "Approved" }).select("_id");
+    const [employee, approvers] = await Promise.all([
+      User.findById(req.auth!.userId).select("fullName employeeId"),
+      User.find({ role: { $in: ["GM Admin", "CEO Super Admin"] }, status: "Approved" }).select("_id"),
+    ]);
+    const name = employee?.fullName || "An employee";
+    const code = employee?.employeeId ? ` (${employee.employeeId})` : "";
     await Notification.create([
-      { recipient: req.auth!.userId, type: "LATE_CHECK_IN", title: "Late check-in submitted", message: "Check-in after 11:00 AM needs GM, Admin, or Director approval." },
-      ...approvers.map((approver) => ({ recipient: approver._id, type: "LATE_CHECK_IN", title: "Late check-in needs approval", message: "An employee checked in after 11:00 AM and needs approval." })),
+      { recipient: req.auth!.userId, type: "LATE_CHECK_IN", title: "Late check-in submitted", message: "Check-in after 11:00 AM needs GM or CEO approval." },
+      ...approvers.map((approver) => ({
+        recipient: approver._id,
+        type: "LATE_CHECK_IN",
+        title: "Late check-in needs approval",
+        message: `${name}${code} checked in after 11:00 AM. Approve it from Late Check-in Approvals.`,
+      })),
     ]);
   }
   await AttendanceDay.findOneAndUpdate(
@@ -314,6 +324,57 @@ operationsRoutes.post("/attendance/check-out", requireAuth, async (req, res) => 
   }
   return ok(res, session);
 });
+
+operationsRoutes.get(
+  "/attendance/late-approvals",
+  requireAuth,
+  requireRoles("GM Admin", "CEO Super Admin"),
+  async (req, res) => {
+    const requested = req.query.status;
+    const status = requested === "Approved" || requested === "Rejected" || requested === "Pending"
+      ? requested
+      : "Pending";
+    const sessions = await AttendanceSession.find({ lateApprovalStatus: status })
+      .sort({ checkInAt: -1 })
+      .limit(100)
+      .populate("user", "fullName employeeId role")
+      .lean();
+    return ok(res, sessions);
+  },
+);
+
+operationsRoutes.post(
+  "/attendance/sessions/:id/late-decision",
+  requireAuth,
+  requireRoles("GM Admin", "CEO Super Admin"),
+  async (req, res) => {
+    const parsed = z.object({
+      decision: z.enum(["Approved", "Rejected"]),
+      reason: z.string().trim().max(500).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) return fail(res, 400, "A valid decision is required", "VALIDATION_ERROR");
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return fail(res, 400, "Attendance session is invalid", "VALIDATION_ERROR");
+    }
+    const session = await AttendanceSession.findOne({
+      _id: req.params.id,
+      lateApprovalStatus: "Pending",
+    });
+    if (!session) return fail(res, 404, "No pending late check-in was found", "NOT_FOUND");
+    session.lateApprovalStatus = parsed.data.decision;
+    session.lateApprovalReason = parsed.data.reason;
+    session.lateApprovedBy = req.auth!.userId;
+    session.lateApprovedAt = new Date();
+    await session.save();
+    await Notification.create({
+      recipient: session.user,
+      type: "LATE_CHECK_IN",
+      title: `Late check-in ${parsed.data.decision.toLowerCase()}`,
+      message: parsed.data.reason || `Your late check-in was ${parsed.data.decision.toLowerCase()}.`,
+    });
+    return ok(res, session);
+  },
+);
 
 operationsRoutes.get("/attendance/today", requireAuth, async (req, res) => {
   const date = pakistanDateKey(new Date());
