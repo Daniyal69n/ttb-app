@@ -8,6 +8,7 @@ import '../../auth/models/auth_session.dart';
 import '../models/tentative_sheet.dart';
 import '../services/tentative_sheet_pdf_generator.dart';
 import '../services/tentative_sheet_service.dart';
+import '../widgets/notification_popup_host.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({
@@ -20,7 +21,8 @@ class AdminDashboardScreen extends StatelessWidget {
   final TentativeSheetService sheetService;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => NotificationPopupHost(
+    child: Scaffold(
     backgroundColor: AppColors.black,
     appBar: AppBar(
       title: const Text('Admin Dashboard'),
@@ -148,6 +150,7 @@ class AdminDashboardScreen extends StatelessWidget {
           const _BackendNotice(),
         ],
       ),
+    ),
     ),
   );
 }

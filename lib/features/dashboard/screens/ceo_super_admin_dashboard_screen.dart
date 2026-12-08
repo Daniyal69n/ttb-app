@@ -11,6 +11,7 @@ import 'admin_tentative_sheet_screen.dart';
 import 'ceo_account_management_screen.dart';
 import 'leave_management_screen.dart';
 import '../services/api_leave_management_service.dart';
+import '../widgets/notification_popup_host.dart';
 import '../services/api_tentative_sheet_service.dart';
 import '../../payroll/screens/ceo_payroll_screen.dart';
 
@@ -33,7 +34,8 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
       );
     }
 
-    return Scaffold(
+    return NotificationPopupHost(
+      child: Scaffold(
       backgroundColor: AppColors.black,
       appBar: AppBar(
         title: const Text('CEO Super Admin'),
@@ -282,6 +284,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
           const _AuthorityHierarchyCard(),
         ],
       ),
+    ),
     );
   }
 }

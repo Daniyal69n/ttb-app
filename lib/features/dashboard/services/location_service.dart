@@ -28,6 +28,9 @@ abstract interface class LocationService {
 
   Future<EmployeeLocation> getCurrentLocation();
 
+  /// Foreground updates while the app is open. Does not request permission.
+  Stream<EmployeeLocation> watchLocation();
+
   Future<bool> openAppSettings();
 
   Future<bool> openLocationSettings();

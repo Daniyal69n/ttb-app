@@ -6,6 +6,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../auth/models/auth_session.dart';
 import '../../auth/services/api_auth_service.dart';
 import '../services/api_store_service.dart';
+import '../widgets/notification_popup_host.dart';
 
 class StoreKeeperScreen extends StatefulWidget {
   const StoreKeeperScreen({
@@ -174,7 +175,8 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => NotificationPopupHost(
+    child: Scaffold(
     backgroundColor: AppColors.black,
     appBar: AppBar(
       title: Text(switch (_selectedPage) {
@@ -255,6 +257,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
           label: 'Returns',
         ),
       ],
+    ),
     ),
   );
 

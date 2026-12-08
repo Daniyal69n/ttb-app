@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
@@ -68,6 +71,8 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
   bool _isLookingUpPlace = false;
   bool _isLoadingLocation = false;
   bool _awaitingSettingsResume = false;
+  bool _liveUpdatesStarted = false;
+  StreamSubscription<EmployeeLocation>? _locationSubscription;
   int _selectedTab = 0;
 
   @override
@@ -75,22 +80,45 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _requestLocationDisclosure();
+      if (mounted) _beginLocationAccess();
     });
   }
 
   @override
   void dispose() {
+    _locationSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _awaitingSettingsResume) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_awaitingSettingsResume) {
       _awaitingSettingsResume = false;
       _loadLocation();
+      return;
     }
+    if (_location != null) {
+      _refreshLocation();
+    }
+  }
+
+  Future<void> _beginLocationAccess() async {
+    LocationPermissionState permission;
+    try {
+      permission = await widget.locationService.checkPermission();
+    } catch (_) {
+      if (!mounted) return;
+      await _requestLocationDisclosure();
+      return;
+    }
+    if (!mounted) return;
+    if (permission == LocationPermissionState.granted) {
+      await _loadLocation();
+      return;
+    }
+    await _requestLocationDisclosure();
   }
 
   Future<void> _requestLocationDisclosure() async {
@@ -176,20 +204,8 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
         _isLookingUpPlace = true;
       });
 
-      try {
-        final place = await widget.placeLookupService.lookup(location);
-        if (mounted) {
-          setState(() => _placeLookupResult = place);
-        }
-      } on OfflinePlaceDataException catch (error) {
-        if (mounted) {
-          setState(() => _placeLookupError = error.message);
-        }
-      } finally {
-        if (mounted) {
-          setState(() => _isLookingUpPlace = false);
-        }
-      }
+      await _lookupPlace(location);
+      _startLiveUpdates();
     } on LocationAccessException catch (error) {
       if (!mounted) return;
       await _showLocationIssue(
@@ -203,6 +219,79 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
       }
     }
   }
+
+  Future<void> _refreshLocation() async {
+    if (_isLoadingLocation) return;
+    setState(() => _isLoadingLocation = true);
+    try {
+      final location = await widget.locationService.getCurrentLocation();
+      if (!mounted) return;
+      setState(() {
+        _location = location;
+        _placeLookupResult = null;
+        _placeLookupError = null;
+        _isLookingUpPlace = true;
+      });
+      await _lookupPlace(location);
+    } on LocationAccessException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoadingLocation = false);
+    }
+  }
+
+  void _startLiveUpdates() {
+    if (_liveUpdatesStarted) return;
+    _liveUpdatesStarted = true;
+    _locationSubscription = widget.locationService.watchLocation().listen(
+      (location) {
+        if (!mounted || _isLoadingLocation) return;
+        final previous = _location;
+        final moved =
+            previous == null || _distanceMeters(previous, location) >= 150;
+        setState(() {
+          _location = location;
+          if (moved) {
+            _placeLookupResult = null;
+            _placeLookupError = null;
+            _isLookingUpPlace = true;
+          }
+        });
+        if (moved) {
+          _lookupPlace(location);
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> _lookupPlace(EmployeeLocation location) async {
+    try {
+      final place = await widget.placeLookupService.lookup(location);
+      if (mounted) setState(() => _placeLookupResult = place);
+    } on OfflinePlaceDataException catch (error) {
+      if (mounted) setState(() => _placeLookupError = error.message);
+    } finally {
+      if (mounted) setState(() => _isLookingUpPlace = false);
+    }
+  }
+
+  double _distanceMeters(EmployeeLocation from, EmployeeLocation to) {
+    const earthRadius = 6371000.0;
+    final dLat = _radians(to.latitude - from.latitude);
+    final dLon = _radians(to.longitude - from.longitude);
+    final lat1 = _radians(from.latitude);
+    final lat2 = _radians(to.latitude);
+    final a =
+        math.pow(math.sin(dLat / 2), 2) +
+        math.cos(lat1) * math.cos(lat2) * math.pow(math.sin(dLon / 2), 2);
+    return earthRadius * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
+
+  double _radians(double degrees) => degrees * math.pi / 180;
 
   String _titleFor(LocationFailureReason reason) {
     return switch (reason) {
@@ -379,6 +468,8 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
                         arguments: widget.session,
                       ),
                       onSignOut: _signOut,
+                      onUpdateLocation: _refreshLocation,
+                      isUpdatingLocation: _isLoadingLocation,
                     ),
                     MyAttendanceScreen(
                       session: widget.session,

@@ -468,7 +468,14 @@ operationsRoutes.get("/leave/overview", requireAuth, async (req, res) => {
   const to = `${year}-12-31`;
   const canManage = ["GM Admin", "CEO Super Admin"].includes(req.auth!.role);
   const isCeo = req.auth!.role === "CEO Super Admin";
-  const range = { fromDate: { $lte: to }, toDate: { $gte: from } };
+  const range = {
+    $or: [
+      { fromDate: { $lte: to }, toDate: { $gte: from } },
+      { fromDate: { $gte: from, $lte: to }, toDate: { $in: [null, ""] } },
+      { "dayBreakdown.date": { $gte: from, $lte: to } },
+      { createdAt: { $gte: new Date(`${from}T00:00:00.000Z`), $lte: new Date(`${to}T23:59:59.999Z`) } },
+    ],
+  };
   const [policyRecord, ownApplications, teamApplications] = await Promise.all([
     LeavePolicy.findOne({ key: "company" }).lean(),
     LeaveApplication.find({ user: req.auth!.userId, ...range })
@@ -507,9 +514,9 @@ operationsRoutes.get("/leave/overview", requireAuth, async (req, res) => {
     : [];
   const teamLeaves = teamApplications.filter((application) => {
     const user = application.user as unknown as { role?: string } | null;
-    return isCeo
-      ? true
-      : ["Employee", "Manager", "Tentative Sheet Admin", "Store Keeper"].includes(user?.role || "");
+    if (isCeo) return true;
+    const role = user?.role || "";
+    return role !== "CEO Super Admin" && role !== "GM Admin";
   });
   const approvalRequests = teamLeaves.filter((application) => application.status === "Pending");
   const withRequestedDays = (application: any) => ({
@@ -720,7 +727,21 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
       : undefined,
     status: "Pending",
   });
-  await Notification.create({ recipient: req.auth!.userId, type: "LEAVE_SUBMITTED", title: "Leave submitted", message: `${data.category} leave is awaiting approval.` });
+  const approvers = await User.find({
+    role: { $in: ["GM Admin", "CEO Super Admin"] },
+    status: "Approved",
+    _id: { $ne: req.auth!.userId },
+  }).select("_id");
+  const applicant = await User.findById(req.auth!.userId).select("fullName employeeId");
+  await Notification.create([
+    { recipient: req.auth!.userId, type: "LEAVE_SUBMITTED", title: "Leave submitted", message: `${data.category} leave is awaiting approval.` },
+    ...approvers.map((approver) => ({
+      recipient: approver._id,
+      type: "LEAVE_APPROVAL_NEEDED",
+      title: "Leave approval needed",
+      message: `${applicant?.fullName || applicant?.employeeId || "An employee"} submitted ${data.category} leave for approval.`,
+    })),
+  ]);
   return ok(res, { ...leave.toObject(), requestedDays }, 201);
 });
 

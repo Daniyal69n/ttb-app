@@ -18,9 +18,11 @@ class EmployeeHomeTab extends StatefulWidget {
     required this.onExpenseTap,
     required this.onNotificationTap,
     required this.onSignOut,
+    required this.onUpdateLocation,
     this.place,
     this.placeLookupError,
     this.isLookingUpPlace = false,
+    this.isUpdatingLocation = false,
   });
 
   final AuthSession session;
@@ -33,6 +35,8 @@ class EmployeeHomeTab extends StatefulWidget {
   final VoidCallback onExpenseTap;
   final VoidCallback onNotificationTap;
   final VoidCallback onSignOut;
+  final VoidCallback onUpdateLocation;
+  final bool isUpdatingLocation;
 
   @override
   State<EmployeeHomeTab> createState() => _EmployeeHomeTabState();
@@ -277,6 +281,24 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
             style: TextStyle(
               color: AppColors.white.withValues(alpha: 0.58),
               fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('update-location'),
+              onPressed: widget.isUpdatingLocation
+                  ? null
+                  : widget.onUpdateLocation,
+              icon: widget.isUpdatingLocation
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(widget.isUpdatingLocation ? 'Updating…' : 'Update'),
             ),
           ),
         ],

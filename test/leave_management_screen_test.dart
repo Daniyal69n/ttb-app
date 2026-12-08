@@ -290,6 +290,44 @@ void main() {
     },
   );
 
+  testWidgets('CEO opens the pending approval queue', (tester) async {
+    final overview = _overview(canViewTeam: true, canApprove: true);
+    await _pumpLeaveScreen(
+      tester,
+      session: _session(UserRole.ceoSuperAdmin),
+      service: _FakeLeaveService(
+        LeaveManagementOverview(
+          balances: overview.balances,
+          applications: overview.applications,
+          policy: overview.policy,
+          canViewTeamLeaves: true,
+          canApproveLeaves: true,
+          teamLeaves: overview.teamLeaves,
+          approvalRequests: [
+            LeaveApplication(
+              id: 'leave-9',
+              employeeId: 'TTB-EMP-1024',
+              employeeName: 'Ali Hanzla',
+              employeeRole: 'Employee',
+              type: LeaveType.casual,
+              fromDate: DateTime(2026, 12, 9),
+              toDate: DateTime(2026, 12, 12),
+              days: 4,
+              reason: 'monthly leaves',
+              submittedAt: DateTime(2026, 12, 8),
+              status: LeaveStatus.pending,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    expect(find.textContaining('Pending Approvals'), findsOneWidget);
+    expect(find.textContaining('Ali Hanzla'), findsOneWidget);
+    expect(find.text('My Applications'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('active policy is reported accurately to the CEO', (
     tester,
   ) async {

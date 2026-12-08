@@ -153,18 +153,7 @@ class _SplashScreenState extends State<SplashScreen>
                                           CrossAxisAlignment.center,
                                       children: [
                                         TtbLogo(height: logoHeight),
-                                        const SizedBox(height: 34),
-                                        const Text(
-                                          'TTB OpsDesk',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            color: AppColors.white,
-                                            fontSize: 32,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: 0.2,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 9),
+                                        const SizedBox(height: 28),
                                         Text(
                                           'Employee & Operations Management',
                                           textAlign: TextAlign.center,

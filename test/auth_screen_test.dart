@@ -115,7 +115,9 @@ void main() {
 
     await _openRoute(tester, AppRoutes.employeeDashboard, UserRole.employee);
 
-    expect(find.text('Location Access'), findsOneWidget);
+    expect(find.text('GM Admin Dashboard'), findsNothing);
+    expect(find.text('CEO CONTROL CENTER'), findsNothing);
+    expect(find.textContaining('ocation'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

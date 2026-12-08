@@ -9,6 +9,7 @@ import '../services/leave_management_service.dart';
 import 'attendance_oversight_screen.dart';
 import 'leave_governance_screen.dart' show LeaveGovernanceScope;
 import 'leave_management_screen.dart';
+import '../widgets/notification_popup_host.dart';
 
 class GmAdminDashboardScreen extends StatelessWidget {
   const GmAdminDashboardScreen({
@@ -34,7 +35,8 @@ class GmAdminDashboardScreen extends StatelessWidget {
       );
     }
 
-    return Scaffold(
+    return NotificationPopupHost(
+      child: Scaffold(
       backgroundColor: AppColors.black,
       appBar: AppBar(
         title: const Text('GM Admin Dashboard'),
@@ -159,6 +161,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
           const _GmBackendNotice(),
         ],
       ),
+    ),
     );
   }
 

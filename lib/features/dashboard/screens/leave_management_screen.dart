@@ -35,6 +35,7 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
   _LeaveSection _section = _LeaveSection.mine;
   _StatusFilter _statusFilter = _StatusFilter.all;
   LeaveType? _typeFilter;
+  final List<LeaveApplication> _justSubmitted = [];
   final int _year = DateTime.now().year;
   late Stream<LeaveManagementOverview> _overviewStream;
   bool _isRefreshing = false;
@@ -113,6 +114,10 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
       ),
     );
     if (!mounted || submitted == null) return;
+    setState(() {
+      _justSubmitted.removeWhere((application) => application.id == submitted.id);
+      _justSubmitted.insert(0, submitted);
+    });
     await _refresh();
     if (!mounted) return;
     _showMessage('Application submitted · ${submitted.status.label}');
@@ -320,20 +325,10 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
         stream: _overviewStream,
         builder: (context, snapshot) {
           final overview = snapshot.data;
-          final canViewTeam =
-              _canAccessPrivilegedSections &&
-              (overview?.canViewTeamLeaves ?? false);
-          final canApprove =
-              _canAccessPrivilegedSections &&
-              (overview?.canApproveLeaves ?? false);
-          final sections = <_LeaveSection>[
-            if (_canApplyForLeave) _LeaveSection.mine,
-            if (canViewTeam) _LeaveSection.team,
-            if (canApprove) _LeaveSection.approvals,
-            if (_canManagePolicy) _LeaveSection.policy,
-          ];
-          if (sections.isEmpty) sections.add(_LeaveSection.mine);
-          if (!sections.contains(_section)) _section = _LeaveSection.mine;
+          final sections = _availableSections(overview);
+          final section = sections.contains(_section)
+              ? _section
+              : sections.first;
 
           return Column(
             children: [
@@ -348,9 +343,9 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
               ),
               if (sections.length > 1)
                 _SectionSelector(
-                  selected: _section,
+                  selected: section,
                   sections: sections,
-                  onSelected: (section) => setState(() => _section = section),
+                  onSelected: (selected) => setState(() => _section = selected),
                 ),
               Expanded(
                 child: RefreshIndicator(
@@ -385,7 +380,7 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
                           _LeavePolicyNotice(policy: overview.policy),
                           const SizedBox(height: 17),
                         ],
-                        switch (_section) {
+                        switch (section) {
                           _LeaveSection.mine => _myLeavesSection(overview),
                           _LeaveSection.team => _teamLeavesSection(overview),
                           _LeaveSection.approvals => _approvalsSection(
@@ -411,8 +406,31 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
     );
   }
 
+  List<_LeaveSection> _availableSections(LeaveManagementOverview? overview) {
+    final canViewTeam =
+        _canAccessPrivilegedSections &&
+        (overview == null || overview.canViewTeamLeaves);
+    final canApprove =
+        _canAccessPrivilegedSections &&
+        (overview == null || overview.canApproveLeaves);
+    final sections = <_LeaveSection>[
+      if (_canApplyForLeave) _LeaveSection.mine,
+      if (canViewTeam) _LeaveSection.team,
+      if (canApprove) _LeaveSection.approvals,
+      if (_canManagePolicy) _LeaveSection.policy,
+    ];
+    if (sections.isEmpty) sections.add(_LeaveSection.mine);
+    return sections;
+  }
+
   Widget _myLeavesSection(LeaveManagementOverview overview) {
-    final applications = _filteredApplications(overview.applications);
+    final knownIds = overview.applications.map((application) => application.id);
+    final applications = _filteredApplications([
+      ..._justSubmitted.where(
+        (application) => !knownIds.contains(application.id),
+      ),
+      ...overview.applications,
+    ]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

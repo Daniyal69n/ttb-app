@@ -33,7 +33,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(find.text('TTB OpsDesk'), findsOneWidget);
+    expect(find.text('TTB OpsDesk'), findsNothing);
     expect(find.text('Employee & Operations Management'), findsOneWidget);
     expect(find.text('INTEGRITY  |  QUALITY  |  COMMITMENT'), findsOneWidget);
     expect(find.text('POWERED BY T&T BROTHERS'), findsOneWidget);
@@ -73,7 +73,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(find.text('TTB OpsDesk'), findsOneWidget);
+    expect(find.text('Employee & Operations Management'), findsOneWidget);
+    expect(find.text('TTB OpsDesk'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -96,7 +97,6 @@ void main() {
 
       for (final finder in [
         find.byType(Image),
-        find.text('TTB OpsDesk'),
         find.text('Employee & Operations Management'),
         find.text('INTEGRITY  |  QUALITY  |  COMMITMENT'),
         find.byType(CircularProgressIndicator),

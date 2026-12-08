@@ -53,6 +53,9 @@ class _FakeLocationService implements LocationService {
       locations[locationReads++];
 
   @override
+  Stream<EmployeeLocation> watchLocation() => const Stream.empty();
+
+  @override
   Future<bool> openAppSettings() async => true;
 
   @override

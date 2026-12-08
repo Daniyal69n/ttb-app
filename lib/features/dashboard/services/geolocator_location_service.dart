@@ -54,12 +54,7 @@ class GeolocatorLocationService implements LocationService {
           timeLimit: Duration(seconds: 20),
         ),
       );
-      return EmployeeLocation(
-        latitude: position.latitude,
-        longitude: position.longitude,
-        accuracyMeters: position.accuracy,
-        capturedAt: position.timestamp,
-      );
+      return _fromPosition(position);
     } on LocationServiceDisabledException {
       throw const LocationAccessException(
         reason: LocationFailureReason.serviceDisabled,
@@ -82,6 +77,25 @@ class GeolocatorLocationService implements LocationService {
         message: 'Could not detect your location. Please try again.',
       );
     }
+  }
+
+  @override
+  Stream<EmployeeLocation> watchLocation() {
+    return Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 20,
+      ),
+    ).map(_fromPosition);
+  }
+
+  EmployeeLocation _fromPosition(Position position) {
+    return EmployeeLocation(
+      latitude: position.latitude,
+      longitude: position.longitude,
+      accuracyMeters: position.accuracy,
+      capturedAt: position.timestamp,
+    );
   }
 
   @override

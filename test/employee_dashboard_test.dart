@@ -112,6 +112,9 @@ class _FakeLocationService implements LocationService {
   }
 
   @override
+  Stream<EmployeeLocation> watchLocation() => const Stream.empty();
+
+  @override
   Future<bool> openAppSettings() async {
     appSettingsOpens++;
     return true;
@@ -336,7 +339,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Login Screen'), findsOneWidget);
-    expect(service.permissionChecks, 0);
+    expect(service.permissionChecks, 1);
     expect(service.permissionRequests, 0);
     expect(service.locationReads, 0);
   });
@@ -386,7 +389,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(NavigationDestination), findsNWidgets(5));
-    expect(service.permissionChecks, 1);
+    expect(service.permissionChecks, 2);
     expect(service.permissionRequests, 1);
     expect(service.locationReads, 1);
     expect(placeLookup.lookedUpLocation?.latitude, 33.6844);
@@ -613,6 +616,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('skips the prompt when location is already allowed', (
+    tester,
+  ) async {
+    final service = _FakeLocationService(
+      permission: LocationPermissionState.granted,
+    );
+    await _pumpDashboard(
+      tester,
+      service,
+      _FakePlaceLookupService(const PlaceLookupResult(cityName: 'Islamabad')),
+    );
+
+    expect(find.text('Location Access'), findsNothing);
+    expect(find.text('Location detected'), findsOneWidget);
+    expect(service.permissionRequests, 0);
+    expect(service.locationReads, 1);
+
+    await tester.tap(find.byKey(const ValueKey('update-location')));
+    await tester.pumpAndSettle();
+
+    expect(service.locationReads, 2);
+    expect(find.text('Detected Location: Location name unavailable'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('disabled GPS explains how to enable location services', (
     tester,
   ) async {
@@ -625,9 +653,7 @@ void main() {
       service,
       _FakePlaceLookupService(const PlaceLookupResult()),
     );
-    await tester.tap(find.text('Allow Location'));
-    await tester.pumpAndSettle();
-
+    expect(find.text('Location Access'), findsNothing);
     expect(find.text('GPS Is Disabled'), findsOneWidget);
     expect(find.textContaining('enable your phone’s GPS'), findsOneWidget);
     expect(find.text('Enable GPS'), findsOneWidget);
@@ -813,6 +839,10 @@ void main() {
       expect(find.text('No Work Assigned'), findsOneWidget);
       await tester.tap(find.text('Work Assigned'));
       await tester.pump(const Duration(milliseconds: 300));
+      if (find.text('Late check-in').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Submit for approval'));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
       expect(find.text('Confirm Check In'), findsOneWidget);
       await tester.tap(find.text('Check In').last);
       await tester.pump(const Duration(milliseconds: 300));
@@ -829,11 +859,11 @@ void main() {
       await tester.ensureVisible(find.text('Submit Expenses & Check Out'));
       await tester.tap(find.text('Submit Expenses & Check Out'));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Choose OPEX or CAPEX first.'), findsOneWidget);
+      expect(find.text('Choose OEX, CAPEX, or OTHER first.'), findsOneWidget);
       await tester.ensureVisible(
-        find.byKey(const ValueKey('expense-type-opex')),
+        find.byKey(const ValueKey('expense-type-oex')),
       );
-      await tester.tap(find.byKey(const ValueKey('expense-type-opex')));
+      await tester.tap(find.byKey(const ValueKey('expense-type-oex')));
       await tester.drag(find.byType(ListView).last, const Offset(0, -500));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('add-expense')));
@@ -900,6 +930,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('No Work Assigned'));
       await tester.pump(const Duration(milliseconds: 300));
+      if (find.text('Late check-in').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Submit for approval'));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
       expect(find.text('Confirm Check In'), findsOneWidget);
       await tester.tap(find.text('Check In').last);
       await tester.pump(const Duration(milliseconds: 300));
