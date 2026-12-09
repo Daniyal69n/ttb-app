@@ -17,6 +17,9 @@ export const pakistanMinutesOfDay = (date: Date) => {
   return hour * 60 + minute;
 };
 
-/** Normal attendance check-in is 9:00 AM through 11:00 AM Pakistan time. */
-export const attendanceNeedsExecutiveApproval = (date: Date) =>
-  pakistanMinutesOfDay(date) > 11 * 60;
+/** Job check-in after 11:00 needs approval. Standby is allowed from 9:00 through 18:00. */
+export const attendanceNeedsExecutiveApproval = (date: Date, sessionType = "WS") => {
+  const minutes = pakistanMinutesOfDay(date);
+  if (sessionType === "SB") return minutes < 9 * 60 || minutes > 18 * 60;
+  return minutes > 11 * 60;
+};

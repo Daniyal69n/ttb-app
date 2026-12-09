@@ -50,6 +50,7 @@ class StoreItemIssue {
     required this.quantity,
     required this.returnedQuantity,
     required this.status,
+    this.disposition = 'Returnable',
   });
 
   final String id;
@@ -58,6 +59,7 @@ class StoreItemIssue {
   final int quantity;
   final int returnedQuantity;
   final String status;
+  final String disposition;
 
   int get outstanding => quantity - returnedQuantity;
 
@@ -71,6 +73,7 @@ class StoreItemIssue {
       quantity: _requiredInt(json['quantity']),
       returnedQuantity: _requiredInt(json['returnedQuantity']),
       status: _requiredString(json['status']),
+      disposition: json['disposition'] as String? ?? 'Returnable',
     );
   }
 }
@@ -122,11 +125,13 @@ class ApiStoreService {
     required String employeeId,
     required int quantity,
     required String purpose,
+    String disposition = 'Returnable',
   }) async {
     await ApiClient.instance.post('/inventory/$itemId/issues', {
       'employeeId': employeeId,
       'quantity': quantity,
       'purpose': purpose.trim(),
+      'disposition': disposition,
     }, authenticated: true);
   }
 

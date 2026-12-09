@@ -265,7 +265,7 @@ operationsRoutes.post("/attendance/check-in", requireAuth, async (req, res) => {
   if (existingOpen) return fail(res, 409, "An attendance session is already open", "CONFLICT");
   const sessionType = req.auth!.role === "Employee" ? parsed.data.sessionType || "Normal" : "Normal";
   const checkInAt = new Date();
-  const needsLateApproval = attendanceNeedsExecutiveApproval(checkInAt);
+  const needsLateApproval = attendanceNeedsExecutiveApproval(checkInAt, sessionType);
   const session = await AttendanceSession.create({
     user: req.auth!.userId, device: req.auth!.deviceId, sessionType,
     checkInAt,
@@ -280,12 +280,14 @@ operationsRoutes.post("/attendance/check-in", requireAuth, async (req, res) => {
     const name = employee?.fullName || "An employee";
     const code = employee?.employeeId ? ` (${employee.employeeId})` : "";
     await Notification.create([
-      { recipient: req.auth!.userId, type: "LATE_CHECK_IN", title: "Late check-in submitted", message: "Check-in after 11:00 AM needs GM or CEO approval." },
+      { recipient: req.auth!.userId, type: "LATE_CHECK_IN", title: "Late check-in submitted", message: sessionType === "SB" ? "Standby check-in outside 9:00 AM–6:00 PM needs GM or CEO approval." : "Check-in after 11:00 AM needs GM or CEO approval." },
       ...approvers.map((approver) => ({
         recipient: approver._id,
         type: "LATE_CHECK_IN",
         title: "Late check-in needs approval",
-        message: `${name}${code} checked in after 11:00 AM. Approve it from Late Check-in Approvals.`,
+        message: sessionType === "SB"
+          ? `${name}${code} checked in on standby outside 9:00 AM–6:00 PM.`
+          : `${name}${code} checked in after 11:00 AM. Approve it from Late Check-in Approvals.`,
       })),
     ]);
   }
@@ -1114,6 +1116,7 @@ operationsRoutes.post("/inventory/:id/issues", requireAuth, requireRoles("CEO Su
     quantity: z.number().int().positive(),
     expectedReturnDate: z.string().datetime().optional(),
     purpose: z.string().trim().min(1).max(500),
+    disposition: z.enum(["Returnable", "Permanent", "Consumable"]),
   }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid item issue", "VALIDATION_ERROR");
   if (!mongoose.isValidObjectId(parsed.data.employeeId)) return fail(res, 400, "Invalid employee ID", "VALIDATION_ERROR");
@@ -1145,6 +1148,8 @@ operationsRoutes.post("/inventory/:id/issues", requireAuth, requireRoles("CEO Su
         issuedBy: req.auth!.userId,
         expectedReturnDate: parsed.data.expectedReturnDate ? new Date(parsed.data.expectedReturnDate) : undefined,
         purpose: parsed.data.purpose,
+        disposition: parsed.data.disposition,
+        status: parsed.data.disposition === "Returnable" ? "Issued" : "Returned",
       }], { session });
       issueId = issue._id;
       await StockTransaction.create([{
@@ -1179,6 +1184,10 @@ operationsRoutes.post("/inventory/:id/issues", requireAuth, requireRoles("CEO Su
 
 operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, requireRoles("CEO Super Admin", "GM Admin", "Store Keeper"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.issueId)) return fail(res, 400, "Invalid issue ID", "VALIDATION_ERROR");
+  const issued = await ItemIssue.findById(req.params.issueId).select("disposition");
+  if (issued && issued.disposition && issued.disposition !== "Returnable") {
+    return fail(res, 409, "Only returnable items can come back into stock", "CONFLICT");
+  }
   const parsed = z.object({
     quantity: z.number().int().positive(),
     condition: z.enum(["Good", "Damaged", "Lost"]),
@@ -1255,7 +1264,7 @@ operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, require
 operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async (req, res) => {
   const parsed = z.object({
     amount: z.coerce.number().positive().max(1000000000),
-    expenseType: z.enum(["OPEX", "OEX", "CAPEX", "OTHER"]),
+    expenseType: z.enum(["OPEX", "OEX", "CAPEX", "OTHER", "ADVANCE"]),
     category: z.string().trim().min(1).max(80),
     description: z.string().trim().max(2000).optional(),
     expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -1277,10 +1286,25 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
   } catch {
     return fail(res, 503, "Receipt upload is unavailable.", "SERVICE_UNAVAILABLE");
   }
+  const advances = await Expense.find({
+    employee: req.auth!.userId,
+    expenseType: "ADVANCE",
+    approvalStatus: "Approved",
+  }).select("amount");
+  const consumed = await Expense.find({
+    employee: req.auth!.userId,
+    advanceApplied: { $gt: 0 },
+  }).select("advanceApplied");
+  const outstanding = advances.reduce((sum, item) => sum + item.amount, 0)
+    - consumed.reduce((sum, item) => sum + (item.advanceApplied || 0), 0);
+  const advanceApplied = parsed.data.expenseType === "ADVANCE"
+    ? 0
+    : Math.min(Math.max(0, outstanding), parsed.data.amount);
   const expense = await Expense.create({
     employee: req.auth!.userId, amount: parsed.data.amount, expenseType: parsed.data.expenseType,
     category: parsed.data.category,
     description: parsed.data.description, expenseDate: parsed.data.expenseDate, approvalStatus: "Pending",
+    advanceApplied,
     receipt: { publicId: uploaded.public_id, secureUrl: uploaded.secure_url, resourceType: uploaded.resource_type, format: uploaded.format, bytes: uploaded.bytes, uploadedBy: req.auth!.userId, uploadedAt: new Date() },
   });
   await Notification.create({
@@ -1374,4 +1398,29 @@ operationsRoutes.get("/audit", requireAuth, requireRoles("CEO Super Admin", "GM 
     AuditLog.countDocuments(),
   ]);
   return ok(res, { items, pagination: { page, limit, total } });
+});
+
+function sheetXml(name: string, rows: string[][]) {
+  const cells = rows.map((row) => `<Row>${row.map((value) => `<Cell><Data ss:Type="String">${String(value ?? "").replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[char] ?? char))}</Data></Cell>`).join("")}</Row>`).join("");
+  return `<Worksheet ss:Name="${name}"><Table>${cells}</Table></Worksheet>`;
+}
+
+operationsRoutes.get("/exports/records", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (_req, res) => {
+  const [users, attendance, leaves, expenses, inventory] = await Promise.all([
+    User.find({ role: { $ne: "CEO Super Admin" } }).select("employeeId fullName email phone role status").sort({ employeeId: 1 }).lean(),
+    AttendanceDay.find().select("date status totalWorkingMinutes").sort({ date: -1 }).limit(2000).populate("user", "fullName employeeId").lean(),
+    LeaveApplication.find().select("category fromDate toDate status").sort({ createdAt: -1 }).limit(2000).populate("user", "fullName employeeId").lean(),
+    Expense.find().select("expenseType category amount expenseDate approvalStatus advanceApplied").sort({ createdAt: -1 }).limit(2000).populate("employee", "fullName employeeId").lean(),
+    InventoryItem.find().select("name usableStock damagedStock lostStock").sort({ name: 1 }).lean(),
+  ]);
+  const workbook = `<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${[
+    sheetXml("Accounts", [["Employee ID", "Name", "Email", "Phone", "Role", "Status"], ...users.map((user) => [user.employeeId || "", user.fullName, user.email, user.phone, user.role, user.status])]),
+    sheetXml("Attendance", [["Employee ID", "Name", "Date", "Status", "Minutes"], ...attendance.map((day) => [day.user?.employeeId || "", day.user?.fullName || "", day.date, day.status, String(day.totalWorkingMinutes || 0)])]),
+    sheetXml("Leave", [["Employee ID", "Name", "Type", "From", "To", "Status"], ...leaves.map((leave) => [leave.user?.employeeId || "", leave.user?.fullName || "", leave.category, leave.fromDate, leave.toDate || "", leave.status])]),
+    sheetXml("Expenses", [["Employee ID", "Name", "Type", "Category", "Amount", "Advance deducted", "Date", "Status"], ...expenses.map((expense) => [expense.employee?.employeeId || "", expense.employee?.fullName || "", expense.expenseType, expense.category, String(expense.amount), String(expense.advanceApplied || 0), expense.expenseDate, expense.approvalStatus])]),
+    sheetXml("Inventory", [["Item", "Usable", "Damaged", "Lost"], ...inventory.map((item) => [item.name, String(item.usableStock), String(item.damagedStock), String(item.lostStock)])]),
+  ].join("")}</Workbook>`;
+  res.setHeader("Content-Type", "application/vnd.ms-excel");
+  res.setHeader("Content-Disposition", "attachment; filename=ttb-opsdesk-records.xls");
+  return res.send(workbook);
 });

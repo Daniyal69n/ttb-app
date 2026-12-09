@@ -18,6 +18,7 @@ import { cloudinarySdkConfig, env } from "../config/env.js";
 import { requireAuth, requireRoles } from "../middleware/auth.js";
 import { AccountApproval, AuditLog, DeviceChallenge, Notification, RegisteredDevice, DeviceBindingRequest, Roles, User } from "../models/core.js";
 import { accessToken, hashPassword, isCurrentAuthVersion, refreshToken, verifyPassword } from "../services/authService.js";
+import { nextEmployeeCode } from "../services/employeeIds.js";
 import { parseDevicePublicKey, verifyDeviceProof } from "../services/deviceProof.js";
 import { canAddCEODevice, deviceRequestType } from "../services/devicePolicy.js";
 import { fail, ok } from "../utils/http.js";
@@ -149,6 +150,7 @@ authRoutes.post("/register", registrationLimiter, async (req, res) => {
   try {
     user = await User.create({
       ...fields,
+      employeeId: await nextEmployeeCode(),
       passwordHash,
       role: "Employee",
       status: "Pending",
@@ -806,7 +808,7 @@ authRoutes.post("/users/admins", requireAuth, requireRoles("CEO Super Admin"), a
     return fail(res, 409, "Email, phone or CNIC already exists", "CONFLICT");
   }
   const { password, ...fields } = parsed.data;
-  const user = await User.create({ ...fields, passwordHash: await hashPassword(password), status: "Approved" });
+  const user = await User.create({ ...fields, employeeId: await nextEmployeeCode(), passwordHash: await hashPassword(password), status: "Approved" });
   await AccountApproval.create({
     user: user._id,
     requestedRole: user.role,

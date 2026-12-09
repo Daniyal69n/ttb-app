@@ -31,6 +31,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   List<StoreItemIssue> _issues = const [];
   String? _selectedItemId;
   String? _selectedEmployeeId;
+  String _disposition = 'Returnable';
   String? _error;
   int _selectedPage = 0;
   bool _isLoading = true;
@@ -148,6 +149,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
         employeeId: employeeId,
         quantity: quantity,
         purpose: purpose,
+        disposition: _disposition,
       ),
       successMessage: 'Item issue recorded.',
     );
@@ -411,6 +413,19 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                   },
                 ),
                 const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _disposition,
+                  decoration: const InputDecoration(labelText: 'Stock out type'),
+                  items: const [
+                    DropdownMenuItem(value: 'Returnable', child: Text('Returnable')),
+                    DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
+                    DropdownMenuItem(value: 'Consumable', child: Text('Consumable')),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setState(() => _disposition = value);
+                  },
+                ),
+                const SizedBox(height: 12),
                 TextFormField(
                   controller: _purposeController,
                   decoration: const InputDecoration(labelText: 'Purpose'),
@@ -459,16 +474,17 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                 title: Text(issue.itemName),
                 subtitle: Text(
                   '${issue.employeeName}\n'
-                  'Issued: ${issue.quantity}  •  Returned: '
-                  '${issue.returnedQuantity}  •  Outstanding: '
-                  '${issue.outstanding}',
+                  'Issued: ${issue.quantity}  •  ${issue.disposition}  •  '
+                  'Outstanding: ${issue.outstanding}',
                 ),
                 isThreeLine: true,
-                trailing: IconButton(
-                  tooltip: 'Record return',
-                  onPressed: _isSaving ? null : () => _showReturnDialog(issue),
-                  icon: const Icon(Icons.assignment_return_rounded),
-                ),
+                trailing: issue.disposition == 'Returnable'
+                    ? IconButton(
+                        tooltip: 'Record return',
+                        onPressed: _isSaving ? null : () => _showReturnDialog(issue),
+                        icon: const Icon(Icons.assignment_return_rounded),
+                      )
+                    : null,
               ),
             ),
           ),

@@ -13,4 +13,11 @@ describe("company attendance rules", () => {
     expect(attendanceNeedsExecutiveApproval(new Date("2026-12-08T06:00:00.000Z"))).toBe(false);
     expect(attendanceNeedsExecutiveApproval(new Date("2026-12-08T06:30:00.000Z"))).toBe(true);
   });
+
+  it("lets standby check in from 9:00 AM through 6:00 PM without approval", () => {
+    expect(attendanceNeedsExecutiveApproval(new Date("2026-12-08T06:30:00.000Z"), "SB")).toBe(false);
+    expect(attendanceNeedsExecutiveApproval(new Date("2026-12-08T13:00:00.000Z"), "SB")).toBe(false);
+    expect(attendanceNeedsExecutiveApproval(new Date("2026-12-08T03:30:00.000Z"), "SB")).toBe(true);
+    expect(attendanceNeedsExecutiveApproval(new Date("2026-12-08T13:30:00.000Z"), "SB")).toBe(true);
+  });
 });

@@ -1,10 +1,12 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/leave_management_data.dart';
+import '../services/leave_application_pdf.dart';
 import '../services/leave_management_service.dart';
 
 enum _LeaveSection { mine, team, approvals, policy }
@@ -2606,6 +2608,15 @@ class _LeaveDetailsSheet extends StatelessWidget {
               subtitle: 'Pending approval',
               color: const Color(0xFFFFB454),
             ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final document = await const LeaveApplicationPdf().build(application);
+              await Printing.layoutPdf(onLayout: (_) => document.save());
+            },
+            icon: const Icon(Icons.print_outlined),
+            label: const Text('Print leave application'),
+          ),
           if (onRequestChange != null) ...[
             const SizedBox(height: 18),
             const Text(

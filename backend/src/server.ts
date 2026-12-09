@@ -3,9 +3,12 @@ import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { AttendanceDay, AttendanceSession, LeaveApplication } from "./models/core.js";
 import { generateAutomaticLwp } from "./services/automaticLwp.js";
+import { assignMissingEmployeeIds } from "./services/employeeIds.js";
 
 async function start() {
   await connectDatabase();
+  const assignedIds = await assignMissingEmployeeIds();
+  if (assignedIds > 0) console.log(`Assigned TTB employee IDs to ${assignedIds} accounts.`);
   const app = createApp();
 
   let lastProcessedDate = "";

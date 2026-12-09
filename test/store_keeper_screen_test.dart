@@ -40,6 +40,7 @@ class _MemoryStoreService extends ApiStoreService {
     required String employeeId,
     required int quantity,
     required String purpose,
+    String disposition = 'Returnable',
   }) async {
     final itemIndex = items.indexWhere((item) => item.id == itemId);
     final item = items[itemIndex];

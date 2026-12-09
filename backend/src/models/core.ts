@@ -205,6 +205,7 @@ export const ItemIssue = mongoose.models.ItemIssue || mongoose.model("ItemIssue"
   issuedBy: ref("User"),
   expectedReturnDate: Date,
   purpose: String,
+  disposition: { type: String, enum: ["Returnable", "Permanent", "Consumable"], default: "Returnable" },
 }, { timestamps: true }));
 
 export const ItemReturn = mongoose.models.ItemReturn || mongoose.model("ItemReturn", new Schema({
@@ -218,7 +219,8 @@ export const ItemReturn = mongoose.models.ItemReturn || mongoose.model("ItemRetu
 export const Expense = mongoose.models.Expense || mongoose.model("Expense", new Schema({
   employee: ref("User"),
   amount: { type: Number, required: true, min: 0 },
-  expenseType: { type: String, enum: ["OPEX", "OEX", "CAPEX", "OTHER"], default: "OPEX" },
+  expenseType: { type: String, enum: ["OPEX", "OEX", "CAPEX", "OTHER", "ADVANCE"], default: "OPEX" },
+  advanceApplied: { type: Number, default: 0, min: 0 },
   category: { type: String, required: true },
   description: String,
   expenseDate: { type: String, required: true },

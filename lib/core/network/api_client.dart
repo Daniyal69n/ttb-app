@@ -172,6 +172,26 @@ class ApiClient {
     bool retrying = false,
   }) => _request('GET', path, authenticated: authenticated, retrying: retrying);
 
+  Future<List<int>> getBytes(String path) async {
+    final token = await _readToken('ttb_access_token');
+    if (token == null) {
+      throw const ApiException('Session expired. Sign in again.', statusCode: 401);
+    }
+    final response = await _client
+        .get(
+          Uri.parse('$baseUrl/api$path'),
+          headers: {'authorization': 'Bearer $token'},
+        )
+        .timeout(const Duration(seconds: 60));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        'The records file could not be downloaded.',
+        statusCode: response.statusCode,
+      );
+    }
+    return response.bodyBytes;
+  }
+
   Future<Map<String, dynamic>> _request(
     String method,
     String path, {

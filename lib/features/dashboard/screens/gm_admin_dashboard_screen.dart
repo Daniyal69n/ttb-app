@@ -6,6 +6,7 @@ import '../../auth/screens/security_approval_dashboard_screen.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/leave_management_data.dart';
 import '../services/leave_management_service.dart';
+import '../services/company_records_export.dart';
 import 'attendance_oversight_screen.dart';
 import 'late_check_in_approvals_screen.dart';
 import 'leave_governance_screen.dart' show LeaveGovernanceScope;
@@ -129,6 +130,13 @@ class GmAdminDashboardScreen extends StatelessWidget {
                 builder: (_) => LateCheckInApprovalsScreen(session: session),
               ),
             ),
+          ),
+          const SizedBox(height: 12),
+          _GmFeatureCard(
+            icon: Icons.table_view_outlined,
+            title: 'Download Records',
+            subtitle: 'Excel file of accounts, attendance, leave, expenses, and inventory',
+            onTap: () => downloadCompanyRecords(context),
           ),
           const SizedBox(height: 12),
           _GmFeatureCard(

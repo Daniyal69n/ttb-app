@@ -14,6 +14,7 @@ import 'leave_management_screen.dart';
 import '../services/api_leave_management_service.dart';
 import '../widgets/notification_popup_host.dart';
 import '../services/api_tentative_sheet_service.dart';
+import '../services/company_records_export.dart';
 import '../../payroll/screens/ceo_payroll_screen.dart';
 
 class CeoSuperAdminDashboardScreen extends StatelessWidget {
@@ -125,6 +126,13 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
                 builder: (_) => LateCheckInApprovalsScreen(session: session),
               ),
             ),
+          ),
+          _CeoModuleCard(
+            icon: Icons.table_view_outlined,
+            title: 'Download Records',
+            subtitle: 'Excel file of accounts, attendance, leave, expenses, and inventory',
+            detail: 'Open the file in Excel or Word.',
+            onTap: () => downloadCompanyRecords(context),
           ),
           _CeoModuleCard(
             icon: Icons.location_on_outlined,

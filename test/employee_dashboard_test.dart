@@ -836,8 +836,8 @@ void main() {
       await tester.ensureVisible(find.text('Check In'));
       await tester.tap(find.text('Check In'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('No Work Assigned'), findsOneWidget);
-      await tester.tap(find.text('Work Assigned'));
+      expect(find.text('Standby'), findsOneWidget);
+      await tester.tap(find.text('Job'));
       await tester.pump(const Duration(milliseconds: 300));
       if (find.text('Late check-in').evaluate().isNotEmpty) {
         await tester.tap(find.text('Submit for approval'));
@@ -859,7 +859,7 @@ void main() {
       await tester.ensureVisible(find.text('Submit Expenses & Check Out'));
       await tester.tap(find.text('Submit Expenses & Check Out'));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Choose OEX, CAPEX, or OTHER first.'), findsOneWidget);
+      expect(find.text('Choose OEX, CAPEX, OTHER, or ADVANCE first.'), findsOneWidget);
       await tester.ensureVisible(
         find.byKey(const ValueKey('expense-type-oex')),
       );
@@ -928,7 +928,7 @@ void main() {
       await tester.ensureVisible(find.text('Check In Again'));
       await tester.tap(find.text('Check In Again'));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('No Work Assigned'));
+      await tester.tap(find.text('Standby'));
       await tester.pump(const Duration(milliseconds: 300));
       if (find.text('Late check-in').evaluate().isNotEmpty) {
         await tester.tap(find.text('Submit for approval'));

@@ -467,8 +467,8 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
       showDialog<CompanyAttendanceCode>(
         context: context,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Work Assignment'),
-          content: const Text('Choose the status for this attendance session.'),
+          title: const Text('Work assignment'),
+          content: const Text('Choose Job or Standby for this check-in.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
@@ -477,12 +477,12 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
             OutlinedButton(
               onPressed: () =>
                   Navigator.of(dialogContext).pop(CompanyAttendanceCode.sb),
-              child: const Text('No Work Assigned'),
+              child: const Text('Standby'),
             ),
             FilledButton(
               onPressed: () =>
                   Navigator.of(dialogContext).pop(CompanyAttendanceCode.ws),
-              child: const Text('Work Assigned'),
+              child: const Text('Job'),
             ),
           ],
         ),
@@ -518,14 +518,19 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
       final sessionCode = await _chooseSessionCode();
       if (!mounted || sessionCode == null) return;
       final minutesNow = DateTime.now().hour * 60 + DateTime.now().minute;
-      if (minutesNow > 11 * 60) {
+      final standby = sessionCode == CompanyAttendanceCode.sb;
+      final needsApproval = standby
+          ? minutesNow < 9 * 60 || minutesNow > 18 * 60
+          : minutesNow > 11 * 60;
+      if (needsApproval) {
         final allowLate = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: const Text('Late check-in'),
-            content: const Text(
-              'Attendance check-in is 9:00 AM to 11:00 AM. After 11:00 AM '
-              'this check-in needs GM, Admin, or Director approval.',
+            content: Text(
+              standby
+                  ? 'Standby check-in is 9:00 AM to 6:00 PM. Outside those hours this check-in needs GM or CEO approval.'
+                  : 'Attendance check-in is 9:00 AM to 11:00 AM. After 11:00 AM this check-in needs GM, Admin, or Director approval.',
             ),
             actions: [
               TextButton(
@@ -2529,7 +2534,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
 
   void _addExpense() {
     if (_expenseType == null) {
-      setState(() => _validationError = 'Choose OEX, CAPEX, or OTHER first.');
+      setState(() => _validationError = 'Choose OEX, CAPEX, OTHER, or ADVANCE first.');
       return;
     }
     setState(() {
@@ -2555,7 +2560,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
 
   Future<void> _submitExpense() async {
     if (_expenseType == null) {
-      setState(() => _validationError = 'Choose OEX, CAPEX, or OTHER first.');
+      setState(() => _validationError = 'Choose OEX, CAPEX, OTHER, or ADVANCE first.');
       return;
     }
     if (_drafts.isEmpty) {
@@ -2758,7 +2763,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                     return Expanded(
                       child: Padding(
                         padding: EdgeInsets.only(
-                          right: type == _ExpenseType.other ? 0 : 6,
+                          right: type == _ExpenseType.advance ? 0 : 6,
                         ),
                         child: InkWell(
                           key: ValueKey('expense-type-${type.name}'),
@@ -3168,7 +3173,8 @@ class _CheckoutSubmission {
 enum _ExpenseType {
   oex('OEX', 'Operating expense'),
   capex('CAPEX', 'Capital expenditure'),
-  other('OTHER', 'Other expense');
+  other('OTHER', 'Other expense'),
+  advance('ADVANCE', 'Cash advance');
 
   const _ExpenseType(this.label, this.description);
 
