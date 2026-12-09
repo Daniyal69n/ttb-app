@@ -3,8 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
-import '../../../core/constants/app_colors.dart';
-
 Future<void> openZoomablePdf(
   BuildContext context, {
   required String title,
@@ -40,10 +38,17 @@ class ZoomablePdfPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF2B2B2B),
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: AppColors.darkSurface,
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        backgroundColor: Colors.white,
+        foregroundColor: Colors.black,
+        surfaceTintColor: Colors.white,
+        title: Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.black, fontSize: 16),
+        ),
       ),
       body: SafeArea(
         child: FutureBuilder<List<Uint8List>>(
@@ -53,7 +58,7 @@ class ZoomablePdfPage extends StatelessWidget {
               return const Center(
                 child: Text(
                   'This sheet could not be opened.',
-                  style: TextStyle(color: AppColors.white),
+                  style: TextStyle(color: Colors.black),
                 ),
               );
             }
@@ -61,27 +66,32 @@ class ZoomablePdfPage extends StatelessWidget {
             if (pages == null) {
               return const Center(child: CircularProgressIndicator());
             }
-            final pageWidth = MediaQuery.sizeOf(context).width - 24;
-            return InteractiveViewer(
-              minScale: 1,
-              maxScale: 5,
-              constrained: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
-                child: Column(
-                  children: [
-                    for (final page in pages)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Image.memory(
-                          page,
-                          width: pageWidth,
-                          fit: BoxFit.contain,
-                        ),
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                return InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 5,
+                  child: SizedBox(
+                    width: constraints.maxWidth,
+                    height: constraints.maxHeight,
+                    child: ColoredBox(
+                      color: Colors.white,
+                      child: Column(
+                        children: [
+                          for (final page in pages)
+                            Expanded(
+                              child: Image.memory(
+                                page,
+                                fit: BoxFit.contain,
+                                width: constraints.maxWidth,
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
+                    ),
+                  ),
+                );
+              },
             );
           },
         ),

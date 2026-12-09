@@ -3,78 +3,84 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../core/network/api_client.dart';
-import '../models/app_notification.dart';
 import '../services/api_notification_service.dart';
+import '../services/push_notification_service.dart';
+
+class NotificationScope extends InheritedWidget {
+  const NotificationScope({
+    super.key,
+    required this.unread,
+    required super.child,
+  });
+
+  final int unread;
+
+  static int unreadOf(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<NotificationScope>();
+    return scope?.unread ?? 0;
+  }
+
+  @override
+  bool updateShouldNotify(NotificationScope oldWidget) => unread != oldWidget.unread;
+}
 
 class NotificationPopupHost extends StatefulWidget {
   const NotificationPopupHost({
     super.key,
     required this.child,
     this.service = const ApiNotificationService(),
+    this.pushService = const PushNotificationService(),
   });
 
   final Widget child;
   final ApiNotificationService service;
+  final PushNotificationService pushService;
 
   @override
   State<NotificationPopupHost> createState() => _NotificationPopupHostState();
 }
 
-class _NotificationPopupHostState extends State<NotificationPopupHost> {
-  final Set<String> _shown = {};
+class _NotificationPopupHostState extends State<NotificationPopupHost>
+    with WidgetsBindingObserver {
   Timer? _timer;
-  bool _dialogOpen = false;
+  int _unread = 0;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _poll());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _poll());
+    WidgetsBinding.instance.addObserver(this);
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.pushService.registerDevice();
+      _refresh();
+    });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  Future<void> _poll() async {
-    if (!mounted || _dialogOpen) return;
-    try {
-      final notifications = await widget.service.fetchNotifications();
-      final unread = notifications
-          .where((item) => !item.isRead && _shown.add(item.id))
-          .toList();
-      if (unread.isEmpty || !mounted) return;
-      await _show(unread.first);
-    } on ApiException {
-      // A missed poll should not interrupt the screen the employee is using.
-    }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
   }
 
-  Future<void> _show(AppNotification notification) async {
-    _dialogOpen = true;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(notification.title),
-        content: Text(notification.message),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-    _dialogOpen = false;
+  Future<void> _refresh() async {
+    if (!mounted) return;
     try {
-      await widget.service.markRead(notification.id);
+      final notifications = await widget.service.fetchNotifications();
+      final unread = notifications.where((item) => !item.isRead).length;
+      if (mounted && unread != _unread) setState(() => _unread = unread);
     } on ApiException {
-      // The inbox still shows the message if marking it read fails.
+      // The bell stays quiet when the notification list cannot be loaded.
     }
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    return NotificationScope(unread: _unread, child: widget.child);
+  }
 }

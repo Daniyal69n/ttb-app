@@ -321,7 +321,8 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.black,
-      child: StreamBuilder<LeaveManagementOverview>(
+      child: SafeArea(
+        child: StreamBuilder<LeaveManagementOverview>(
         stream: _overviewStream,
         builder: (context, snapshot) {
           final overview = snapshot.data;
@@ -402,6 +403,7 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
             ],
           );
         },
+      ),
       ),
     );
   }

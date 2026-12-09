@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "465988909846",
+    "project_id": "ttb-opsdesk",
+    "storage_bucket": "ttb-opsdesk.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:465988909846:android:45297e060c975804a1ae37",
+        "android_client_info": {
+          "package_name": "com.ttb.opsdesk"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDquZ3Tm3OMx0CVshj2yNb9YpWYibEn_B4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

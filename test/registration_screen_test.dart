@@ -5,6 +5,8 @@ import 'package:opsdesk/core/routes/app_routes.dart';
 import 'package:opsdesk/core/theme/app_theme.dart';
 import 'package:opsdesk/features/auth/screens/login_screen.dart';
 import 'package:opsdesk/features/auth/screens/register_screen.dart';
+import 'package:opsdesk/features/auth/services/api_registration_service.dart';
+import 'package:opsdesk/features/auth/services/registration_service.dart';
 import 'package:opsdesk/features/auth/utils/password_policy.dart';
 
 Finder _field(String key) => find.descendant(
@@ -364,5 +366,36 @@ void main() {
     await tester.ensureVisible(_field('registration-confirm-password'));
 
     expect(tester.takeException(), isNull);
+  });
+
+  test('maps registration API conflict codes without blaming email for phone or CNIC', () {
+    expect(
+      ApiRegistrationService.errorCodeForApiError(
+        code: 'EMAIL_CONFLICT',
+        message: 'An account with this email address already exists',
+      ),
+      RegistrationErrorCode.emailAlreadyRegistered,
+    );
+    expect(
+      ApiRegistrationService.errorCodeForApiError(
+        code: 'PHONE_CONFLICT',
+        message: 'An account with this phone number already exists',
+      ),
+      RegistrationErrorCode.phoneAlreadyRegistered,
+    );
+    expect(
+      ApiRegistrationService.errorCodeForApiError(
+        code: 'CNIC_CONFLICT',
+        message: 'An account with this CNIC already exists',
+      ),
+      RegistrationErrorCode.cnicAlreadyRegistered,
+    );
+    expect(
+      ApiRegistrationService.errorCodeForApiError(
+        code: 'CONFLICT',
+        message: 'Email, phone or CNIC already exists',
+      ),
+      RegistrationErrorCode.unknown,
+    );
   });
 }

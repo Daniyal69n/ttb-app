@@ -156,7 +156,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
       RegistrationErrorCode.cnicAlreadyRegistered =>
         'An account with this CNIC is already registered.',
       RegistrationErrorCode.unknown =>
-        'Registration could not be completed. Please try again.',
+        error.message.trim().isNotEmpty
+            ? error.message
+            : 'Registration could not be completed. Please try again.',
     };
   }
 

@@ -116,7 +116,20 @@ authRoutes.post("/register", registrationLimiter, async (req, res) => {
   const parsed = registrationSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, 400, parsed.error.issues[0].message, "VALIDATION_ERROR");
   const { confirmPassword, password, photo, ...fields } = parsed.data;
-  if (await User.exists({ $or: [{ email: fields.email }, { phone: fields.phone }, { cnic: fields.cnic }] })) return fail(res, 409, "Email, phone or CNIC already exists", "CONFLICT");
+  const existingUser = await User.findOne({
+    $or: [{ email: fields.email }, { phone: fields.phone }, { cnic: fields.cnic }],
+  })
+    .select("email phone cnic")
+    .lean();
+  if (existingUser) {
+    if (existingUser.email === fields.email) {
+      return fail(res, 409, "An account with this email address already exists", "EMAIL_CONFLICT");
+    }
+    if (existingUser.phone === fields.phone) {
+      return fail(res, 409, "An account with this phone number already exists", "PHONE_CONFLICT");
+    }
+    return fail(res, 409, "An account with this CNIC already exists", "CNIC_CONFLICT");
+  }
   if (!env.cloudinary.cloudName || !env.cloudinary.apiKey || !env.cloudinary.apiSecret) {
     return fail(res, 503, "Profile photo storage is not configured", "SERVICE_UNAVAILABLE");
   }

@@ -7,6 +7,7 @@ import '../models/employee_location.dart';
 import '../models/offline_place.dart';
 import '../services/employee_dashboard_data_service.dart';
 import 'dashboard_analytics_charts.dart';
+import 'notification_popup_host.dart';
 
 class EmployeeHomeTab extends StatefulWidget {
   const EmployeeHomeTab({
@@ -200,7 +201,11 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
         IconButton(
           tooltip: 'Notifications',
           onPressed: widget.onNotificationTap,
-          icon: const Icon(Icons.notifications_none_rounded),
+          icon: Badge(
+            isLabelVisible: NotificationScope.unreadOf(context) > 0,
+            label: Text('${NotificationScope.unreadOf(context)}'),
+            child: const Icon(Icons.notifications_none_rounded),
+          ),
         ),
         IconButton(
           key: const ValueKey('employee-sign-out'),

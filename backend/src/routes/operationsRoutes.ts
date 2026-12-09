@@ -1346,6 +1346,16 @@ operationsRoutes.post("/expenses/:id/decision", requireAuth, requireRoles("GM Ad
   return ok(res, updated);
 });
 
+operationsRoutes.post("/notifications/device", requireAuth, async (req, res) => {
+  const parsed = z.object({ token: z.string().trim().min(20).max(4096) }).safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "A valid notification token is required", "VALIDATION_ERROR");
+  await User.updateOne(
+    { _id: req.auth!.userId },
+    { $addToSet: { fcmTokens: parsed.data.token } },
+  );
+  return ok(res, { registered: true });
+});
+
 operationsRoutes.get("/notifications", requireAuth, async (req, res) => {
   return ok(res, await Notification.find({ recipient: req.auth!.userId }).sort({ createdAt: -1 }).limit(100));
 });

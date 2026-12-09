@@ -48,15 +48,38 @@ class ApiRegistrationService implements RegistrationService {
         approvalRequestId: data['approvalRequestId'] as String?,
       );
     } on ApiException catch (error) {
-      final lower = error.message.toLowerCase();
-      final code = lower.contains('email')
-          ? RegistrationErrorCode.emailAlreadyRegistered
-          : lower.contains('phone')
-          ? RegistrationErrorCode.phoneAlreadyRegistered
-          : lower.contains('cnic')
-          ? RegistrationErrorCode.cnicAlreadyRegistered
-          : RegistrationErrorCode.unknown;
-      throw RegistrationException(code: code, message: error.message);
+      throw RegistrationException(
+        code: errorCodeForApiError(code: error.code, message: error.message),
+        message: error.message,
+      );
     }
+  }
+
+  static RegistrationErrorCode errorCodeForApiError({
+    String? code,
+    required String message,
+  }) {
+    switch (code) {
+      case 'EMAIL_CONFLICT':
+        return RegistrationErrorCode.emailAlreadyRegistered;
+      case 'PHONE_CONFLICT':
+        return RegistrationErrorCode.phoneAlreadyRegistered;
+      case 'CNIC_CONFLICT':
+        return RegistrationErrorCode.cnicAlreadyRegistered;
+    }
+    final lower = message.toLowerCase();
+    final hasEmail = lower.contains('email');
+    final hasPhone = lower.contains('phone');
+    final hasCnic = lower.contains('cnic');
+    if (hasEmail && !hasPhone && !hasCnic) {
+      return RegistrationErrorCode.emailAlreadyRegistered;
+    }
+    if (hasPhone && !hasEmail && !hasCnic) {
+      return RegistrationErrorCode.phoneAlreadyRegistered;
+    }
+    if (hasCnic && !hasEmail && !hasPhone) {
+      return RegistrationErrorCode.cnicAlreadyRegistered;
+    }
+    return RegistrationErrorCode.unknown;
   }
 }

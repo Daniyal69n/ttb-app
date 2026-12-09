@@ -98,14 +98,27 @@ class _NotificationInboxScreenState extends State<NotificationInboxScreen> {
           );
         }
         final items = snapshot.data!;
+        final unread = items.where((item) => !item.isRead).length;
         if (items.isEmpty) return const Center(child: Text('You are all caught up.'));
         return RefreshIndicator(
           onRefresh: _refresh,
           child: ListView.builder(
             padding: const EdgeInsets.all(14),
-            itemCount: items.length,
+            itemCount: items.length + 1,
             itemBuilder: (context, index) {
-              final item = items[index];
+              if (index == 0) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+                  child: Text(
+                    unread == 0 ? 'All caught up' : '$unread unread',
+                    style: TextStyle(
+                      color: AppColors.white.withValues(alpha: 0.7),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                );
+              }
+              final item = items[index - 1];
               return Card(
                 color: AppColors.darkSurface,
                 child: ListTile(

@@ -28,6 +28,7 @@ const userSchema = new Schema({
   devicePolicyVersion: { type: Number, default: 0 },
   refreshTokenHash: { type: String, select: false },
   lastLoginAt: Date,
+  fcmTokens: { type: [String], default: [] },
 }, { timestamps: true });
 export const User = mongoose.models.User || mongoose.model("User", userSchema);
 
@@ -281,14 +282,18 @@ export const DailyWorkReport = mongoose.models.DailyWorkReport || mongoose.model
 mongoose.model("DailyWorkReport").schema.index({ user: 1, reportDate: -1 });
 mongoose.model("DailyWorkReport").schema.index({ reviewerRole: 1, status: 1, reportDate: -1 });
 
-export const Notification = mongoose.models.Notification || mongoose.model("Notification", new Schema({
+const notificationSchema = new Schema({
   recipient: ref("User"),
   type: { type: String, required: true },
   title: { type: String, required: true },
   message: { type: String, required: true },
   readAt: Date,
   link: String,
-}, { timestamps: true }));
+}, { timestamps: true });
+notificationSchema.post("save", function (document) {
+  void import("../services/push.js").then(({ deliverPush }) => deliverPush(document));
+});
+export const Notification = mongoose.models.Notification || mongoose.model("Notification", notificationSchema);
 
 export const AuditLog = mongoose.models.AuditLog || mongoose.model("AuditLog", new Schema({
   user: ref("User"),
