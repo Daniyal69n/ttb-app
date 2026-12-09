@@ -119,9 +119,13 @@ authRoutes.post("/register", registrationLimiter, async (req, res) => {
   const existingUser = await User.findOne({
     $or: [{ email: fields.email }, { phone: fields.phone }, { cnic: fields.cnic }],
   })
-    .select("email phone cnic")
+    .select("email phone cnic status")
     .lean();
   if (existingUser) {
+    if (existingUser.status === "Pending") {
+      const approval = await AccountApproval.findOne({ user: existingUser._id, status: "Pending" }).select("_id");
+      return ok(res, { approvalRequestId: approval?._id, status: "Pending" }, 200);
+    }
     if (existingUser.email === fields.email) {
       return fail(res, 409, "An account with this email address already exists", "EMAIL_CONFLICT");
     }
@@ -141,20 +145,44 @@ authRoutes.post("/register", registrationLimiter, async (req, res) => {
     stream.end(Buffer.from(photo.dataBase64, "base64"));
   });
   const passwordHash = await hashPassword(password);
-  const user = await User.create({
-    ...fields,
-    passwordHash,
-    role: "Employee",
-    status: "Pending",
-    profile: { photo: { publicId: uploaded.public_id, secureUrl: uploaded.secure_url, uploadedAt: new Date() } },
-  });
+  let user;
+  try {
+    user = await User.create({
+      ...fields,
+      passwordHash,
+      role: "Employee",
+      status: "Pending",
+      profile: { photo: { publicId: uploaded.public_id, secureUrl: uploaded.secure_url, uploadedAt: new Date() } },
+    });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
+      const pending = await User.findOne({ email: fields.email, status: "Pending" }).select("_id");
+      if (pending) {
+        const approval = await AccountApproval.findOne({ user: pending._id, status: "Pending" }).select("_id");
+        return ok(res, { approvalRequestId: approval?._id, status: "Pending" }, 200);
+      }
+    }
+    throw error;
+  }
   const approval = await AccountApproval.create({ user: user._id, requestedRole: user.role, status: "Pending" });
-  await Notification.create({
-    recipient: user._id,
-    type: "REGISTRATION_PENDING",
-    title: "Registration submitted",
-    message: "Your account is awaiting approval.",
-  });
+  const approvers = await User.find({
+    role: { $in: ["GM Admin", "CEO Super Admin"] },
+    status: "Approved",
+  }).select("_id");
+  await Notification.create([
+    {
+      recipient: user._id,
+      type: "REGISTRATION_PENDING",
+      title: "Registration submitted",
+      message: "Your account is awaiting approval.",
+    },
+    ...approvers.map((approver) => ({
+      recipient: approver._id,
+      type: "REGISTRATION_PENDING",
+      title: "New account needs approval",
+      message: `${user.fullName} registered and is waiting for approval.`,
+    })),
+  ]);
   return ok(res, { approvalRequestId: approval._id, status: "Pending" }, 201);
 });
 
