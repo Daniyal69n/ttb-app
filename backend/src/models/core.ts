@@ -224,7 +224,9 @@ export const Expense = mongoose.models.Expense || mongoose.model("Expense", new 
   category: { type: String, required: true },
   description: String,
   expenseDate: { type: String, required: true },
-  approvalStatus: { type: String, enum: ["Pending", "Approved", "Rejected"], default: "Pending", index: true },
+  approvalStatus: { type: String, enum: ["Pending", "Approved", "Rejected", "Paid"], default: "Pending", index: true },
+  paidAt: Date,
+  paidBy: { type: Schema.Types.ObjectId, ref: "User" },
   receipt: {
     publicId: String, secureUrl: String, resourceType: String, format: String,
     bytes: Number, uploadedBy: { type: Schema.Types.ObjectId, ref: "User" }, uploadedAt: Date,

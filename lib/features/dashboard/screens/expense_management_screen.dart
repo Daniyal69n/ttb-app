@@ -30,6 +30,9 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
       widget.session.user.role == UserRole.gmAdministrator ||
       widget.session.user.role == UserRole.ceoSuperAdmin;
 
+  bool get _canMarkPaid =>
+      widget.session.user.role == UserRole.ceoSuperAdmin;
+
   @override
   void initState() {
     super.initState();
@@ -98,6 +101,45 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
               approve ? 'Expense approved.' : 'Expense rejected.',
             ),
           ),
+        );
+      }
+    } on ApiException catch (error) {
+      if (mounted) _showError(error.message);
+    } finally {
+      if (mounted) setState(() => _isUpdating = false);
+    }
+  }
+
+  Future<void> _markPaid(ExpenseClaim claim) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Mark expense paid'),
+        content: Text(
+          'Confirm that PKR ${claim.payableAmount.toStringAsFixed(2)} '
+          'for ${claim.employeeName} has been paid.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => closeDialog(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => closeDialog(context, true),
+            child: const Text('Mark paid'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _isUpdating = true);
+    try {
+      await widget.service.markPaid(claimId: claim.id);
+      if (!mounted) return;
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Expense marked paid.')),
         );
       }
     } on ApiException catch (error) {
@@ -200,7 +242,7 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                                 ),
                               ),
                             ),
-                            Text(claim.status.name.toUpperCase()),
+                            Text(_statusLabel(claim.status)),
                           ],
                         ),
                         if (_canReview) Text(claim.employeeName),
@@ -240,6 +282,14 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                                 child: const Text('Approve'),
                               ),
                             ],
+                            if (_canMarkPaid &&
+                                claim.status == ExpenseClaimStatus.approved)
+                              FilledButton(
+                                onPressed: _isUpdating
+                                    ? null
+                                    : () => _markPaid(claim),
+                                child: const Text('Mark paid'),
+                              ),
                           ],
                         ),
                       ],
@@ -252,6 +302,13 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
       },
     ),
   );
+
+  String _statusLabel(ExpenseClaimStatus status) => switch (status) {
+    ExpenseClaimStatus.pending => 'PENDING',
+    ExpenseClaimStatus.approved => 'APPROVED',
+    ExpenseClaimStatus.rejected => 'REJECTED',
+    ExpenseClaimStatus.paid => 'PAID',
+  };
 
   String _date(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/'

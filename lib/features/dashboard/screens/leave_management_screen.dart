@@ -517,6 +517,8 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
           ),
         ),
         const SizedBox(height: 12),
+        const _LeaveLegend(),
+        const SizedBox(height: 12),
         for (final leave in sorted)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -554,6 +556,8 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
             fontWeight: FontWeight.w700,
           ),
         ),
+        const SizedBox(height: 12),
+        const _LeaveLegend(),
         const SizedBox(height: 12),
         if (pending.isEmpty)
           const _EmptyLeaveState(
@@ -597,6 +601,81 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
       ],
     );
   }
+}
+
+class _LeaveLegend extends StatelessWidget {
+  const _LeaveLegend();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+    decoration: BoxDecoration(
+      color: AppColors.darkSurface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: AppColors.white.withValues(alpha: 0.08)),
+    ),
+    child: const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Leave key',
+          style: TextStyle(
+            color: AppColors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            _LeaveLegendDot(label: 'WS · Present', color: Color(0xFF31C982)),
+            _LeaveLegendDot(label: 'LWP', color: Color(0xFFBD83F2)),
+            _LeaveLegendDot(
+              label: 'CL / SL / LWP / EOL',
+              color: Color(0xFFBD83F2),
+            ),
+            _LeaveLegendDot(label: 'Half Day / STL', color: Color(0xFF64B5F6)),
+            _LeaveLegendDot(label: 'H · Holiday', color: Color(0xFF8A8A92)),
+            _LeaveLegendDot(label: 'SB · Standby', color: Color(0xFFFFB454)),
+            _LeaveLegendDot(
+              label: 'Weekend · No record',
+              color: Color(0xFF65656A),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+class _LeaveLegendDot extends StatelessWidget {
+  const _LeaveLegendDot({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 5),
+      Text(
+        label,
+        style: TextStyle(
+          color: AppColors.white.withValues(alpha: 0.72),
+          fontSize: 11,
+        ),
+      ),
+    ],
+  );
 }
 
 class _LeaveHeader extends StatelessWidget {
@@ -1705,26 +1784,57 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     final initial = isStart
         ? (_fromDate ?? first)
         : (_toDate ?? _fromDate ?? first);
-    final selected = await showDatePicker(
-      context: context,
-      initialDate: initial.isBefore(first) ? first : initial,
-      firstDate: first,
-      lastDate: DateTime(now.year + 5, 12, 31),
-      helpText: isStart ? 'SELECT FROM DATE' : 'SELECT TO DATE',
-    );
+    final lastDate = DateTime(now.year + 5, 12, 31);
+    final safeInitial = initial.isBefore(first) ? first : initial;
+    final DateTime? selected;
+    if (_type == LeaveType.casual) {
+      selected = await showDialog<DateTime>(
+        context: context,
+        builder: (dialogContext) => _CasualLeaveDatePicker(
+          helpText: isStart ? 'Select from date' : 'Select to date',
+          initialDate: safeInitial.isAfter(lastDate) ? lastDate : safeInitial,
+          firstDate: first,
+          lastDate: lastDate,
+          otherDate: isStart ? _toDate : _fromDate,
+          pickingStart: isStart,
+        ),
+      );
+    } else {
+      selected = await showDatePicker(
+        context: context,
+        initialDate: safeInitial.isAfter(lastDate) ? lastDate : safeInitial,
+        firstDate: first,
+        lastDate: lastDate,
+        helpText: isStart ? 'SELECT FROM DATE' : 'SELECT TO DATE',
+      );
+    }
     if (!mounted || selected == null) return;
+    final picked = _dateOnly(selected);
+    var nextFrom = _fromDate;
+    var nextTo = _toDate;
+    if (_type == LeaveType.shortTime) {
+      nextFrom = nextTo = picked;
+    } else if (isStart) {
+      nextFrom = picked;
+      if (nextTo == null || nextTo.isBefore(nextFrom)) nextTo = nextFrom;
+    } else {
+      nextTo = picked;
+    }
+    if (_type == LeaveType.casual &&
+        nextFrom != null &&
+        nextTo != null &&
+        !nextTo.isBefore(nextFrom) &&
+        _calendarDayCount(nextFrom, nextTo) > 4) {
+      setState(
+        () => _error =
+            'You can select only 4 days. Casual leave cannot be more than 4 calendar days, including Sundays and gazetted holidays.',
+      );
+      return;
+    }
     setState(() {
       _error = null;
-      if (_type == LeaveType.shortTime) {
-        _fromDate = _toDate = _dateOnly(selected);
-      } else if (isStart) {
-        _fromDate = _dateOnly(selected);
-        if (_toDate == null || _toDate!.isBefore(_fromDate!)) {
-          _toDate = _fromDate;
-        }
-      } else {
-        _toDate = _dateOnly(selected);
-      }
+      _fromDate = nextFrom;
+      _toDate = nextTo;
       final from = _fromDate;
       final to = _toDate;
       if (from == null || to == null) {
@@ -2062,6 +2172,17 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                           ),
                         ],
                       ),
+                    if (_type == LeaveType.casual)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'You can select up to 4 calendar days, including Sundays and holidays.',
+                          style: TextStyle(
+                            color: AppColors.white.withValues(alpha: 0.62),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
                     if (_type == LeaveType.sick) ...[
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
@@ -2314,6 +2435,107 @@ class _AvailableBalanceNote extends StatelessWidget {
       ],
     ),
   );
+}
+
+int _calendarDayCount(DateTime from, DateTime to) {
+  final start = DateTime(from.year, from.month, from.day);
+  final end = DateTime(to.year, to.month, to.day);
+  return end.difference(start).inDays + 1;
+}
+
+class _CasualLeaveDatePicker extends StatefulWidget {
+  const _CasualLeaveDatePicker({
+    required this.helpText,
+    required this.initialDate,
+    required this.firstDate,
+    required this.lastDate,
+    required this.otherDate,
+    required this.pickingStart,
+  });
+
+  final String helpText;
+  final DateTime initialDate;
+  final DateTime firstDate;
+  final DateTime lastDate;
+  final DateTime? otherDate;
+  final bool pickingStart;
+
+  @override
+  State<_CasualLeaveDatePicker> createState() => _CasualLeaveDatePickerState();
+}
+
+class _CasualLeaveDatePickerState extends State<_CasualLeaveDatePicker> {
+  late DateTime _selected = widget.initialDate;
+  var _calendarVersion = 0;
+  String? _message;
+
+  bool _overFourDays(DateTime picked) {
+    final other = widget.otherDate;
+    if (other == null) return false;
+    final from = widget.pickingStart ? picked : other;
+    final to = widget.pickingStart ? other : picked;
+    if (to.isBefore(from)) return false;
+    return _calendarDayCount(from, to) > 4;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.helpText),
+      content: SizedBox(
+        width: 340,
+        height: 400,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _message ?? 'Select up to 4 calendar days.',
+              style: TextStyle(
+                color: _message == null
+                    ? AppColors.white.withValues(alpha: 0.7)
+                    : const Color(0xFFE47777),
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: CalendarDatePicker(
+                key: ValueKey(_calendarVersion),
+                initialDate: _selected,
+                firstDate: widget.firstDate,
+                lastDate: widget.lastDate,
+                currentDate: DateTime.now(),
+                onDateChanged: (picked) {
+                  if (_overFourDays(picked)) {
+                    setState(() {
+                      _message = 'You can select only 4 days.';
+                      _calendarVersion++;
+                    });
+                    return;
+                  }
+                  setState(() {
+                    _selected = picked;
+                    _message = null;
+                  });
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _selected),
+          child: const Text('Select'),
+        ),
+      ],
+    );
+  }
 }
 
 class _DateSelectButton extends StatelessWidget {

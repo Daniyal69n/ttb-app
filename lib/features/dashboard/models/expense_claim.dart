@@ -1,4 +1,4 @@
-enum ExpenseClaimStatus { pending, approved, rejected }
+enum ExpenseClaimStatus { pending, approved, rejected, paid }
 
 class ExpenseClaim {
   const ExpenseClaim({
@@ -63,6 +63,7 @@ class ExpenseClaim {
       expenseDate: expenseDate.toLocal(),
       status: switch (json['approvalStatus']) {
         'Approved' => ExpenseClaimStatus.approved,
+        'Paid' => ExpenseClaimStatus.paid,
         'Rejected' => ExpenseClaimStatus.rejected,
         _ => ExpenseClaimStatus.pending,
       },

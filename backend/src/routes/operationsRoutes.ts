@@ -1377,6 +1377,42 @@ operationsRoutes.post("/expenses/:id/decision", requireAuth, requireRoles("GM Ad
   return ok(res, updated);
 });
 
+operationsRoutes.post("/expenses/:id/payment", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid expense ID", "VALIDATION_ERROR");
+  const existing = await Expense.findById(req.params.id);
+  if (!existing || existing.approvalStatus !== "Approved") {
+    return fail(res, 409, "Only an approved expense can be marked paid", "CONFLICT");
+  }
+  const updated = await Expense.findOneAndUpdate(
+    { _id: existing._id, approvalStatus: "Approved" },
+    {
+      $set: {
+        approvalStatus: "Paid",
+        paidAt: new Date(),
+        paidBy: req.auth!.userId,
+      },
+    },
+    { new: true },
+  ).populate("employee", "fullName employeeId");
+  if (!updated) return fail(res, 409, "Only an approved expense can be marked paid", "CONFLICT");
+  await AuditLog.create({
+    user: req.auth!.userId,
+    role: req.auth!.role,
+    action: "EXPENSE_PAID",
+    targetRecord: updated._id.toString(),
+    previousValue: { status: "Approved" },
+    newValue: { status: "Paid", paidAt: updated.paidAt },
+    device: req.auth!.deviceId,
+  });
+  await Notification.create({
+    recipient: existing.employee,
+    type: "EXPENSE_PAID",
+    title: "Expense paid",
+    message: `Your ${existing.expenseType} expense of PKR ${existing.amount} was marked paid.`,
+  });
+  return ok(res, updated);
+});
+
 operationsRoutes.post("/notifications/device", requireAuth, async (req, res) => {
   const parsed = z.object({ token: z.string().trim().min(20).max(4096) }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "A valid notification token is required", "VALIDATION_ERROR");

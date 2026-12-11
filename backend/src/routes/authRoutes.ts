@@ -920,6 +920,42 @@ authRoutes.get("/users", requireAuth, requireRoles("CEO Super Admin"), async (re
   return ok(res, { items, pagination: { page, limit, total } });
 });
 
+authRoutes.delete("/users/:id", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return fail(res, 400, "Invalid account ID", "VALIDATION_ERROR");
+  }
+  const target = await User.findById(req.params.id).select("fullName email role employeeId phone");
+  if (!target) return fail(res, 404, "Account not found", "NOT_FOUND");
+  if (target._id.equals(req.auth!.userId)) {
+    return fail(res, 403, "You cannot delete your own account", "FORBIDDEN");
+  }
+  await Promise.all([
+    RegisteredDevice.deleteMany({ user: target._id }),
+    AccountApproval.deleteMany({ user: target._id }),
+    DeviceBindingRequest.deleteMany({ user: target._id }),
+    Notification.deleteMany({ recipient: target._id }),
+    DeviceChallenge.deleteMany({ user: target._id }),
+  ]);
+  await User.deleteOne({ _id: target._id });
+  await AuditLog.create({
+    user: req.auth!.userId,
+    role: req.auth!.role,
+    action: "CEO_ACCOUNT_DELETED",
+    targetRecord: target._id.toString(),
+    previousValue: {
+      fullName: target.fullName,
+      email: target.email,
+      phone: target.phone,
+      employeeId: target.employeeId,
+      role: target.role,
+    },
+    newValue: { deleted: true },
+    reason: "Account permanently deleted by the CEO",
+    device: req.auth!.deviceId,
+  });
+  return ok(res, { deleted: true, id: target._id });
+});
+
 authRoutes.patch("/users/:id", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return fail(res, 400, "Invalid account ID", "VALIDATION_ERROR");
@@ -1069,8 +1105,13 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
   const phoneSchema = z.string().regex(/^(\+92|0)?3\d{9}$/);
   const parsed = z.object({
     fullName: z.string().trim().min(2).max(100),
+    email: z.string().email().toLowerCase(),
+    employeeId: z.string().trim().max(40).regex(/^[A-Za-z0-9-]*$/),
     phone: phoneSchema,
     profile: z.object({
+      department: z.string().trim().max(80),
+      jobTitle: z.string().trim().max(80),
+      supervisorName: z.string().trim().max(100),
       dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
       address: z.string().trim().max(500),
       emergencyContactName: z.string().trim().max(100),
@@ -1089,18 +1130,38 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
     _id: { $ne: req.auth!.userId },
   });
   if (existingPhone) return fail(res, 409, "Contact number is already in use", "CONFLICT");
+  const existingEmail = await User.exists({
+    email: parsed.data.email,
+    _id: { $ne: req.auth!.userId },
+  });
+  if (existingEmail) return fail(res, 409, "Email address is already in use", "CONFLICT");
+  if (parsed.data.employeeId) {
+    const existingEmployeeId = await User.exists({
+      employeeId: parsed.data.employeeId,
+      _id: { $ne: req.auth!.userId },
+    });
+    if (existingEmployeeId) return fail(res, 409, "Employee ID is already in use", "CONFLICT");
+  }
   try {
     const updated = await User.findByIdAndUpdate(
       req.auth!.userId,
       {
         $set: {
           fullName: parsed.data.fullName,
+          email: parsed.data.email,
           phone: parsed.data.phone,
+          ...(parsed.data.employeeId
+            ? { employeeId: parsed.data.employeeId }
+            : {}),
+          "profile.department": parsed.data.profile.department,
+          "profile.jobTitle": parsed.data.profile.jobTitle,
+          "profile.supervisorName": parsed.data.profile.supervisorName,
           "profile.dateOfBirth": parsed.data.profile.dateOfBirth,
           "profile.address": parsed.data.profile.address,
           "profile.emergencyContactName": parsed.data.profile.emergencyContactName,
           "profile.emergencyContactPhone": parsed.data.profile.emergencyContactPhone,
         },
+        ...(parsed.data.employeeId ? {} : { $unset: { employeeId: 1 } }),
       },
       { new: true, runValidators: true },
     ).select("employeeId fullName email phone role profile");
@@ -1108,7 +1169,7 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
     return ok(res, updated);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === 11000) {
-      return fail(res, 409, "Contact number is already in use", "CONFLICT");
+      return fail(res, 409, "That email, employee ID, or contact number is already in use", "CONFLICT");
     }
     throw error;
   }

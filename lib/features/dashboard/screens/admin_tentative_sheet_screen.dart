@@ -29,6 +29,11 @@ class AdminDashboardScreen extends StatelessWidget {
       title: const Text('Admin Dashboard'),
       backgroundColor: AppColors.darkSurface,
       actions: [
+        NotificationBellButton(
+          onPressed: () => Navigator.of(
+            context,
+          ).pushNamed(AppRoutes.notifications, arguments: session),
+        ),
         IconButton(
           tooltip: 'My attendance',
           onPressed: () => Navigator.of(

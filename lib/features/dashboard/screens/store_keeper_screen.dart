@@ -188,6 +188,12 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
       }),
       backgroundColor: AppColors.darkSurface,
       actions: [
+        NotificationBellButton(
+          onPressed: () => Navigator.of(context).pushNamed(
+            AppRoutes.notifications,
+            arguments: widget.session,
+          ),
+        ),
         IconButton(
           tooltip: 'My Leave',
           onPressed: () => Navigator.of(

@@ -166,6 +166,17 @@ class ApiClient {
     retrying: retrying,
   );
 
+  Future<Map<String, dynamic>> delete(
+    String path, {
+    bool authenticated = true,
+    bool retrying = false,
+  }) => _request(
+    'DELETE',
+    path,
+    authenticated: authenticated,
+    retrying: retrying,
+  );
+
   Future<Map<String, dynamic>> get(
     String path, {
     bool authenticated = true,
@@ -221,7 +232,7 @@ class ApiClient {
         ),
       );
       request = multipartRequest;
-    } else if (method == 'GET' || method == 'HEAD') {
+    } else if (method == 'GET' || method == 'HEAD' || method == 'DELETE') {
       request = http.Request(method, uri);
     } else {
       request = http.Request(method, uri)

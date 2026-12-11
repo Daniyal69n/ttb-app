@@ -66,6 +66,50 @@ class _CeoAccountManagementScreenState
     }
   }
 
+  Future<void> _deleteAccount(Map<String, dynamic> account) async {
+    final name = account['fullName'] as String? ?? 'this account';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: Text(
+          'Permanently delete $name? They will not be able to sign in, '
+          'and this cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _loading = true);
+    try {
+      await ApiClient.instance.delete(
+        '/auth/users/${account['_id']}',
+        authenticated: true,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$name was deleted.')),
+      );
+      await _loadAccounts();
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = error.message;
+        });
+      }
+    }
+  }
+
   Future<void> _editAccount(Map<String, dynamic> account) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -162,7 +206,16 @@ class _CeoAccountManagementScreenState
                             '${account['email']}',
                           ),
                           isThreeLine: true,
-                          trailing: const Icon(Icons.edit_outlined),
+                          trailing: account['_id'] == widget.session.user.id
+                              ? const Icon(Icons.edit_outlined)
+                              : IconButton(
+                                  tooltip: 'Delete account',
+                                  onPressed: () => _deleteAccount(account),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    color: Color(0xFFFF8D8D),
+                                  ),
+                                ),
                           onTap: () => _editAccount(account),
                         ),
                       ),
@@ -263,6 +316,47 @@ class _CeoAccountEditorScreenState extends State<_CeoAccountEditorScreen> {
     _password.dispose();
     _reason.dispose();
     super.dispose();
+  }
+
+  Future<void> _delete() async {
+    final name = widget.account['fullName'] as String? ?? 'this account';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: Text(
+          'Permanently delete $name? They will not be able to sign in, '
+          'and this cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ApiClient.instance.delete(
+        '/auth/users/${widget.account['_id']}',
+        authenticated: true,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _save() async {
@@ -443,6 +537,18 @@ class _CeoAccountEditorScreenState extends State<_CeoAccountEditorScreen> {
                     )
                   : Text(_isSelf ? 'Save and sign out' : 'Save changes'),
             ),
+            if (!_isSelf) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _saving ? null : _delete,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Delete account permanently'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFFF8D8D),
+                  side: const BorderSide(color: Color(0xFFFF8D8D)),
+                ),
+              ),
+            ],
           ],
         ),
       ),

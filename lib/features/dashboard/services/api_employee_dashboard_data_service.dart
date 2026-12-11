@@ -288,7 +288,7 @@ ExpenseSummary _expenseSummary(
       ifAbsent: () => amount.toDouble(),
     );
     final status = item['approvalStatus'];
-    if (status == 'Approved') {
+    if (status == 'Approved' || status == 'Paid') {
       approved++;
     } else if (status == 'Rejected') {
       rejected++;
@@ -302,7 +302,7 @@ ExpenseSummary _expenseSummary(
         amount: amount.toDouble(),
         submittedAt: createdAt,
         status: switch (status) {
-          'Approved' => ExpenseClaimStatus.approved,
+          'Approved' || 'Paid' => ExpenseClaimStatus.approved,
           'Rejected' => ExpenseClaimStatus.rejected,
           _ => ExpenseClaimStatus.pending,
         },

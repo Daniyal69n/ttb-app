@@ -30,7 +30,12 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
     final user = widget.session.user;
     _profile = _ProfileDraft(
       fullName: user.displayName?.trim() ?? '',
+      email: user.email,
+      employeeId: user.employeeId ?? '',
       phoneNumber: user.profile.phoneNumber ?? '',
+      department: user.profile.department ?? '',
+      jobTitle: user.profile.jobTitle ?? '',
+      supervisorName: user.profile.supervisorName ?? '',
       dateOfBirth: user.profile.dateOfBirth,
       address: user.profile.address ?? '',
       emergencyContactName: user.profile.emergencyContactName ?? '',
@@ -48,7 +53,12 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
         initialProfile: _profile,
         onSave: (updated) => widget.service.saveProfile(
           fullName: updated.fullName,
+          email: updated.email,
+          employeeId: updated.employeeId,
           phoneNumber: updated.phoneNumber,
+          department: updated.department,
+          jobTitle: updated.jobTitle,
+          supervisorName: updated.supervisorName,
           dateOfBirth: updated.dateOfBirth,
           address: updated.address,
           emergencyContactName: updated.emergencyContactName,
@@ -68,7 +78,6 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
   @override
   Widget build(BuildContext context) {
     final user = widget.session.user;
-    final organizationProfile = user.profile;
     final name = _profile.fullName.trim().isEmpty
         ? 'Name not provided'
         : _profile.fullName.trim();
@@ -163,17 +172,19 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
                     Divider(color: AppColors.white.withValues(alpha: 0.1)),
                     _ProfileInfoRow(
                       label: 'Employee ID',
-                      value: user.employeeId ?? user.id,
+                      value: _profile.employeeId.trim().isEmpty
+                          ? (user.employeeId ?? user.id)
+                          : _profile.employeeId,
                       icon: Icons.badge_outlined,
                     ),
                     _ProfileInfoRow(
                       label: 'Department',
-                      value: organizationProfile.department,
+                      value: _profile.department,
                       icon: Icons.apartment_outlined,
                     ),
                     _ProfileInfoRow(
                       label: 'Position',
-                      value: organizationProfile.jobTitle,
+                      value: _profile.jobTitle,
                       icon: Icons.work_outline_rounded,
                     ),
                     _ProfileInfoRow(
@@ -232,7 +243,7 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
                     ),
                     _ProfileInfoRow(
                       label: 'Email Address',
-                      value: user.email,
+                      value: _profile.email,
                       icon: Icons.email_outlined,
                     ),
                     _ProfileInfoRow(
@@ -242,7 +253,7 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
                     ),
                     _ProfileInfoRow(
                       label: 'Supervisor',
-                      value: organizationProfile.supervisorName,
+                      value: _profile.supervisorName,
                       icon: Icons.supervisor_account_outlined,
                     ),
                   ],
@@ -264,8 +275,8 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
                 ),
               ],
               Text(
-                'Employee ID, email, department and position are managed by your organization. '
-                'Name and personal contact details are saved to your account.',
+                'Name, employee ID, email, department, position, and contact details '
+                'are saved to your account. Your access role is managed by the CEO.',
                 style: TextStyle(
                   color: AppColors.white.withValues(alpha: 0.5),
                   fontSize: 11,
@@ -296,7 +307,12 @@ class _ProfileEditorSheet extends StatefulWidget {
 class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _emailController;
+  late final TextEditingController _employeeIdController;
   late final TextEditingController _phoneController;
+  late final TextEditingController _departmentController;
+  late final TextEditingController _jobTitleController;
+  late final TextEditingController _supervisorController;
   late final TextEditingController _addressController;
   late final TextEditingController _emergencyNameController;
   late final TextEditingController _emergencyPhoneController;
@@ -309,7 +325,12 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
     super.initState();
     final profile = widget.initialProfile;
     _nameController = TextEditingController(text: profile.fullName);
+    _emailController = TextEditingController(text: profile.email);
+    _employeeIdController = TextEditingController(text: profile.employeeId);
     _phoneController = TextEditingController(text: profile.phoneNumber);
+    _departmentController = TextEditingController(text: profile.department);
+    _jobTitleController = TextEditingController(text: profile.jobTitle);
+    _supervisorController = TextEditingController(text: profile.supervisorName);
     _addressController = TextEditingController(text: profile.address);
     _emergencyNameController = TextEditingController(
       text: profile.emergencyContactName,
@@ -323,7 +344,12 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
   @override
   void dispose() {
     _nameController.dispose();
+    _emailController.dispose();
+    _employeeIdController.dispose();
     _phoneController.dispose();
+    _departmentController.dispose();
+    _jobTitleController.dispose();
+    _supervisorController.dispose();
     _addressController.dispose();
     _emergencyNameController.dispose();
     _emergencyPhoneController.dispose();
@@ -350,7 +376,12 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
     if (!_formKey.currentState!.validate()) return;
     final updated = _ProfileDraft(
       fullName: _nameController.text.trim(),
+      email: _emailController.text.trim(),
+      employeeId: _employeeIdController.text.trim(),
       phoneNumber: _phoneController.text.trim(),
+      department: _departmentController.text.trim(),
+      jobTitle: _jobTitleController.text.trim(),
+      supervisorName: _supervisorController.text.trim(),
       dateOfBirth: _dateOfBirth,
       address: _addressController.text.trim(),
       emergencyContactName: _emergencyNameController.text.trim(),
@@ -378,19 +409,20 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
         child: Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-          ),
+          height: MediaQuery.sizeOf(context).height * 0.9,
           decoration: const BoxDecoration(
             color: AppColors.darkSurface,
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: Form(
             key: _formKey,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-              shrinkWrap: true,
+            child: Column(
               children: [
+                Expanded(
+                  child: ListView(
+                    key: const ValueKey('profile-editor-list'),
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                    children: [
                 Center(
                   child: Container(
                     width: 38,
@@ -412,7 +444,7 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  'Update your personal and emergency contact information.',
+                  'Update your employee details, contact information, and emergency contact.',
                   style: TextStyle(
                     color: AppColors.white.withValues(alpha: 0.58),
                     fontSize: 12,
@@ -428,6 +460,50 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   validator: (value) => value == null || value.trim().isEmpty
                       ? 'Enter your name.'
                       : null,
+                ),
+                _ProfileTextField(
+                  key: const ValueKey('profile-email-field'),
+                  controller: _emailController,
+                  label: 'Email Address',
+                  icon: Icons.email_outlined,
+                  keyboardType: TextInputType.emailAddress,
+                  validator: (value) =>
+                      value != null && value.contains('@') && value.contains('.')
+                      ? null
+                      : 'Enter a valid email address.',
+                ),
+                _ProfileTextField(
+                  key: const ValueKey('profile-employee-id-field'),
+                  controller: _employeeIdController,
+                  label: 'Employee ID',
+                  icon: Icons.badge_outlined,
+                  validator: (value) {
+                    final id = value?.trim() ?? '';
+                    if (id.isEmpty) return null;
+                    return RegExp(r'^[A-Za-z0-9-]{2,40}$').hasMatch(id)
+                        ? null
+                        : 'Use 2–40 letters, numbers, or hyphens.';
+                  },
+                ),
+                _ProfileTextField(
+                  key: const ValueKey('profile-department-field'),
+                  controller: _departmentController,
+                  label: 'Department',
+                  icon: Icons.apartment_outlined,
+                  textCapitalization: TextCapitalization.words,
+                ),
+                _ProfileTextField(
+                  key: const ValueKey('profile-position-field'),
+                  controller: _jobTitleController,
+                  label: 'Position',
+                  icon: Icons.work_outline_rounded,
+                  textCapitalization: TextCapitalization.words,
+                ),
+                _ProfileTextField(
+                  controller: _supervisorController,
+                  label: 'Supervisor',
+                  icon: Icons.supervisor_account_outlined,
+                  textCapitalization: TextCapitalization.words,
                 ),
                 _ProfileTextField(
                   key: const ValueKey('profile-phone-field'),
@@ -502,23 +578,29 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   ),
                   const SizedBox(height: 10),
                 ],
-                FilledButton.icon(
-                  key: const ValueKey('profile-save'),
-                  onPressed: _isSaving ? null : _save,
-                  icon: _isSaving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: Text(_isSaving ? 'Saving Profile' : 'Save Profile'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primaryPurple,
-                    foregroundColor: AppColors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(13),
+                  ],
+                ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: FilledButton.icon(
+                    key: const ValueKey('profile-save'),
+                    onPressed: _isSaving ? null : _save,
+                    icon: _isSaving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.save_outlined),
+                    label: Text(_isSaving ? 'Saving Profile' : 'Save Profile'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryPurple,
+                      foregroundColor: AppColors.white,
+                      minimumSize: const Size.fromHeight(48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
+                      ),
                     ),
                   ),
                 ),
@@ -694,7 +776,12 @@ class _ProfileInfoRow extends StatelessWidget {
 class _ProfileDraft {
   const _ProfileDraft({
     required this.fullName,
+    required this.email,
+    required this.employeeId,
     required this.phoneNumber,
+    required this.department,
+    required this.jobTitle,
+    required this.supervisorName,
     required this.dateOfBirth,
     required this.address,
     required this.emergencyContactName,
@@ -702,7 +789,12 @@ class _ProfileDraft {
   });
 
   final String fullName;
+  final String email;
+  final String employeeId;
   final String phoneNumber;
+  final String department;
+  final String jobTitle;
+  final String supervisorName;
   final DateTime? dateOfBirth;
   final String address;
   final String emergencyContactName;

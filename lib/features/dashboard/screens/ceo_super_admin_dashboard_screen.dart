@@ -43,6 +43,11 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
         title: const Text('CEO Super Admin'),
         backgroundColor: AppColors.darkSurface,
         actions: [
+          NotificationBellButton(
+            onPressed: () => Navigator.of(
+              context,
+            ).pushNamed(AppRoutes.notifications, arguments: session),
+          ),
           IconButton(
             tooltip: 'Sign out',
             onPressed: () => Navigator.of(

@@ -24,6 +24,26 @@ class NotificationScope extends InheritedWidget {
   bool updateShouldNotify(NotificationScope oldWidget) => unread != oldWidget.unread;
 }
 
+class NotificationBellButton extends StatelessWidget {
+  const NotificationBellButton({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = NotificationScope.unreadOf(context);
+    return IconButton(
+      tooltip: 'Notifications',
+      onPressed: onPressed,
+      icon: Badge(
+        isLabelVisible: unread > 0,
+        label: Text('$unread'),
+        child: const Icon(Icons.notifications_none_rounded),
+      ),
+    );
+  }
+}
+
 class NotificationPopupHost extends StatefulWidget {
   const NotificationPopupHost({
     super.key,

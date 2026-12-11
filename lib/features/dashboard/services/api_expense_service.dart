@@ -71,6 +71,15 @@ class ApiExpenseService {
     return _claim(response);
   }
 
+  Future<ExpenseClaim> markPaid({required String claimId}) async {
+    final response = await ApiClient.instance.post(
+      '/expenses/$claimId/payment',
+      const {},
+      authenticated: true,
+    );
+    return _claim(response);
+  }
+
   ExpenseClaim _claim(Map<String, dynamic> response) {
     final data = response['data'];
     if (data is! Map) {

@@ -260,7 +260,12 @@ class _FakeEmployeeProfileService implements EmployeeProfileService {
   @override
   Future<void> saveProfile({
     required String fullName,
+    required String email,
+    required String employeeId,
     required String phoneNumber,
+    required String department,
+    required String jobTitle,
+    required String supervisorName,
     required DateTime? dateOfBirth,
     required String address,
     required String emergencyContactName,
@@ -1009,7 +1014,6 @@ void main() {
       find.byKey(const ValueKey('profile-phone-field')),
       '03001234567',
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('profile-save')));
     await tester.tap(find.byKey(const ValueKey('profile-save')));
     await tester.pumpAndSettle();
 

@@ -316,7 +316,22 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
     AnnualAttendanceSummary? attendance, {
     required bool isLoading,
   }) {
-    final year = _pakistanTime(DateTime.now()).year;
+    final today = _pakistanTime(DateTime.now());
+    final year = today.year;
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     final available = attendance?.year == year ? attendance : null;
     MonthlyAttendanceSummary? selectedMonth;
     if (available != null) {
@@ -333,7 +348,8 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
       children: [
         _SectionTitle(
           title: 'Annual Attendance',
-          subtitle: '$year · Year-to-date overview',
+          subtitle:
+              '1 Jan – ${today.day} ${months[today.month - 1]} $year · through 31 Dec',
         ),
         const SizedBox(height: 12),
         _DashboardSectionCard(
@@ -344,7 +360,7 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
                 _DashboardKpi(
                   label: 'Working days',
                   value: available?.workingDays.toString() ?? '—',
-                  note: 'This year',
+                  note: '1 Jan – today',
                   icon: Icons.calendar_month_outlined,
                   color: AppColors.primaryPurple,
                 ),
