@@ -859,11 +859,11 @@ void main() {
       await tester.ensureVisible(find.text('Submit Expenses & Check Out'));
       await tester.tap(find.text('Submit Expenses & Check Out'));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Choose OEX, CAPEX, OTHER, or ADVANCE first.'), findsOneWidget);
+      expect(find.text('Choose OPEX, CAPEX, or OTHER first.'), findsOneWidget);
       await tester.ensureVisible(
-        find.byKey(const ValueKey('expense-type-oex')),
+        find.byKey(const ValueKey('expense-type-opex')),
       );
-      await tester.tap(find.byKey(const ValueKey('expense-type-oex')));
+      await tester.tap(find.byKey(const ValueKey('expense-type-opex')));
       await tester.drag(find.byType(ListView).last, const Offset(0, -500));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const ValueKey('add-expense')));

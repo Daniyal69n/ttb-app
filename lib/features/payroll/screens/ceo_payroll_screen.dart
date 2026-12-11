@@ -4,6 +4,7 @@ import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/dispose_after_frame.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/payroll_data.dart';
 import '../services/api_payroll_service.dart';
@@ -216,11 +217,11 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
         content: Text('Approve ${record.employeeName} for ${_periodLabel()}?'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => closeDialog(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => closeDialog(context, true),
             child: const Text('Approve'),
           ),
         ],
@@ -266,7 +267,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => closeDialog(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
@@ -281,7 +282,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
                 );
                 return;
               }
-              Navigator.pop(context, true);
+              closeDialog(context, true);
             },
             child: const Text('Record adjustment'),
           ),
@@ -290,8 +291,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
     );
     final amount = double.tryParse(amountController.text.trim());
     final reason = reasonController.text.trim();
-    amountController.dispose();
-    reasonController.dispose();
+    disposeAfterFrame([amountController, reasonController]);
     if (submitted != true || amount == null) return;
     try {
       await _service.adjustPayroll(
@@ -372,7 +372,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
             TextButton(
               onPressed: saving
                   ? null
-                  : () => Navigator.pop(dialogContext, false),
+                  : () => closeDialog(dialogContext, false),
               child: const Text('Cancel'),
             ),
             FilledButton(
@@ -402,7 +402,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
                           reason: reason,
                         );
                         if (dialogContext.mounted) {
-                          Navigator.pop(dialogContext, true);
+                          closeDialog(dialogContext, true);
                         }
                       } on ApiException catch (error) {
                         setDialogState(() {
@@ -417,8 +417,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
         ),
       ),
     );
-    amountController.dispose();
-    reasonController.dispose();
+    disposeAfterFrame([amountController, reasonController]);
     if (saved == true) {
       await _load();
       if (mounted) _message('Salary history updated.');

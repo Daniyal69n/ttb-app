@@ -221,6 +221,8 @@ class ApiClient {
         ),
       );
       request = multipartRequest;
+    } else if (method == 'GET' || method == 'HEAD') {
+      request = http.Request(method, uri);
     } else {
       request = http.Request(method, uri)
         ..headers['content-type'] = 'application/json'

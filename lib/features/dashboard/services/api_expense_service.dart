@@ -33,6 +33,7 @@ class ApiExpenseService {
     required String receiptContentType,
     required Uint8List receiptBytes,
     String? description,
+    double advanceAmount = 0,
   }) async {
     final response = await ApiClient.instance.postMultipart(
       '/expenses',
@@ -41,6 +42,7 @@ class ApiExpenseService {
         'expenseType': expenseType,
         'category': category,
         'expenseDate': expenseDate,
+        if (advanceAmount > 0) 'advanceAmount': advanceAmount.toStringAsFixed(2),
         if (description != null && description.trim().isNotEmpty)
           'description': description.trim(),
       },

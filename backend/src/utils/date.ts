@@ -17,6 +17,16 @@ export const pakistanMinutesOfDay = (date: Date) => {
   return hour * 60 + minute;
 };
 
+/** 6:01 PM Pakistan time on the check-in day, or the next day if check-in was already after 6:01. */
+export function automaticCheckoutAt(checkInAt: Date, now: Date): Date | null {
+  const sameDay = new Date(`${pakistanDateKey(checkInAt)}T18:01:00+05:00`);
+  if (checkInAt.getTime() < sameDay.getTime()) {
+    return now.getTime() >= sameDay.getTime() ? sameDay : null;
+  }
+  const nextDay = new Date(sameDay.getTime() + 24 * 60 * 60 * 1000);
+  return now.getTime() >= nextDay.getTime() ? nextDay : null;
+}
+
 /** Job check-in after 11:00 needs approval. Standby is allowed from 9:00 through 18:00. */
 export const attendanceNeedsExecutiveApproval = (date: Date, sessionType = "WS") => {
   const minutes = pakistanMinutesOfDay(date);

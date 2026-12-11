@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/dispose_after_frame.dart';
 import '../../auth/models/auth_session.dart';
 
 class LateCheckInApprovalsScreen extends StatefulWidget {
@@ -63,17 +64,17 @@ class _LateCheckInApprovalsScreenState extends State<LateCheckInApprovalsScreen>
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => closeDialog(context),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              onPressed: () => closeDialog(context, controller.text.trim()),
               child: const Text('Reject'),
             ),
           ],
         ),
       );
-      controller.dispose();
+      disposeAfterFrame([controller]);
       if (reason == null || !mounted) return;
     }
     setState(() => _busyId = item.id);

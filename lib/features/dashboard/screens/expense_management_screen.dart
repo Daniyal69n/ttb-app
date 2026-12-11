@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/dispose_after_frame.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/expense_claim.dart';
 import '../services/api_expense_service.dart';
@@ -64,20 +65,20 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => closeDialog(context),
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
                   onPressed: () {
                     final value = reasonController.text.trim();
-                    if (value.isNotEmpty) Navigator.pop(context, value);
+                    if (value.isNotEmpty) closeDialog(context, value);
                   },
                   child: const Text('Reject'),
                 ),
               ],
             ),
           );
-    reasonController.dispose();
+    disposeAfterFrame([reasonController]);
     if (!mounted || (!approve && (reason == null || reason.trim().isEmpty))) {
       return;
     }
@@ -207,6 +208,11 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                           'PKR ${claim.amount.toStringAsFixed(2)} · '
                           '${_date(claim.expenseDate)}',
                         ),
+                        if (claim.advanceApplied > 0)
+                          Text(
+                            'Advance PKR ${claim.advanceApplied.toStringAsFixed(2)}'
+                            ' · payable PKR ${claim.payableAmount.toStringAsFixed(2)}',
+                          ),
                         if (claim.description?.isNotEmpty == true)
                           Text(claim.description!),
                         if (claim.decisionReason?.isNotEmpty == true)

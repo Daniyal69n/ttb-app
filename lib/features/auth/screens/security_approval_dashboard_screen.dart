@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/dispose_after_frame.dart';
 import '../models/auth_session.dart';
 import '../models/security_approval.dart';
 import '../services/security_approval_service.dart';
@@ -852,13 +853,13 @@ class _SecurityDecisionDialogState extends State<_SecurityDecisionDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => closeDialog(context),
         child: const Text('Cancel'),
       ),
       FilledButton(
         onPressed: () {
           if (!_formKey.currentState!.validate()) return;
-          Navigator.pop(context, _reasonController.text.trim());
+          closeDialog(context, _reasonController.text.trim());
         },
         child: Text(widget.approve ? 'Approve' : 'Reject'),
       ),

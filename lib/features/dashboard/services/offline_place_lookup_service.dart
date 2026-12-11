@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -230,7 +230,7 @@ class OfflinePlaceLookupService implements PlaceLookupService {
         data.offsetInBytes,
         data.lengthInBytes,
       );
-      final decoded = jsonDecode(utf8.decode(gzip.decode(bytes)));
+      final decoded = jsonDecode(utf8.decode(GZipDecoder().decodeBytes(bytes)));
       if (decoded is! List<dynamic>) {
         throw const FormatException('Expected a place list.');
       }

@@ -1,9 +1,10 @@
 import { createApp } from "./app.js";
 import { connectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
-import { AttendanceDay, AttendanceSession, LeaveApplication } from "./models/core.js";
+import { closeForgottenCheckouts } from "./services/automaticCheckout.js";
 import { generateAutomaticLwp } from "./services/automaticLwp.js";
 import { assignMissingEmployeeIds } from "./services/employeeIds.js";
+import { pakistanDateKey, pakistanMinutesOfDay } from "./utils/date.js";
 
 async function start() {
   await connectDatabase();
@@ -11,32 +12,20 @@ async function start() {
   if (assignedIds > 0) console.log(`Assigned TTB employee IDs to ${assignedIds} accounts.`);
   const app = createApp();
 
-  let lastProcessedDate = "";
-  setInterval(async () => {
-    try {
-      const now = new Date();
-      const pakistanHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", hourCycle: "h23" }).format(now));
-      const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-      if (pakistanHour < 18 || lastProcessedDate === date) return;
-      const dayStart = new Date(`${date}T00:00:00+05:00`);
-      const nextDay = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-      const openSessions = await AttendanceSession.find({
-        checkOutAt: { $exists: false },
-        checkInAt: { $gte: dayStart, $lt: nextDay },
-      }).select("user _id");
-      for (const session of openSessions) {
-        await AttendanceDay.findOneAndUpdate(
-          { user: session.user, date },
-          { $set: { status: "Missing Check-out" }, $addToSet: { sessions: session._id } },
-          { upsert: true },
-        );
-      }
-      await generateAutomaticLwp(date);
-      lastProcessedDate = date;
-    } catch (error) {
-      console.error("Attendance scheduled task failed", error);
-    }
+  let lastLwpDate = "";
+  const runAttendanceSchedule = async () => {
+    const now = new Date();
+    const closed = await closeForgottenCheckouts(now);
+    if (closed > 0) console.log(`Automatically checked out ${closed} open sessions at 6:01 PM.`);
+    const date = pakistanDateKey(now);
+    if (pakistanMinutesOfDay(now) < 18 * 60 + 1 || lastLwpDate === date) return;
+    await generateAutomaticLwp(date);
+    lastLwpDate = date;
+  };
+  setInterval(() => {
+    runAttendanceSchedule().catch((error) => console.error("Attendance scheduled task failed", error));
   }, 60 * 1000);
+  runAttendanceSchedule().catch((error) => console.error("Attendance scheduled task failed", error));
 
   app.listen(env.port, "0.0.0.0", () => {
     console.log(`TTB OpsDesk API listening on port ${env.port}`);

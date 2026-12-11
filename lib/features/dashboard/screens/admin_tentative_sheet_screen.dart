@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/dispose_after_frame.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/tentative_sheet.dart';
@@ -748,17 +749,17 @@ class _TentativeSheetEditorScreenState
         content: TextField(controller: controller, autofocus: true),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => closeDialog(context),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
+            onPressed: () => closeDialog(context, controller.text),
             child: const Text('Save'),
           ),
         ],
       ),
     );
-    controller.dispose();
+    _disposeAfterFrame(controller.dispose);
     return result;
   }
 

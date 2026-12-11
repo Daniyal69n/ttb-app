@@ -202,6 +202,10 @@ LeaveBalance _balance(Map<String, dynamic> json) => LeaveBalance(
 LeaveApplication _application(Map<String, dynamic> json, LeavePolicy? policy) {
   final userValue = json['user'];
   final user = userValue is Map ? Map<String, dynamic>.from(userValue) : null;
+  final profileValue = user?['profile'];
+  final profile = profileValue is Map
+      ? Map<String, dynamic>.from(profileValue)
+      : null;
   final fromDate = _date(json['fromDate']);
   final toDate = json['toDate'] == null ? fromDate : _date(json['toDate']);
   final category = _leaveType(json['category'] as String);
@@ -212,6 +216,8 @@ LeaveApplication _application(Map<String, dynamic> json, LeavePolicy? policy) {
         user?['employeeId'] as String? ??
         (user?['_id'] is String ? user!['_id'] as String : ''),
     employeeName: user?['fullName'] as String?,
+    department: profile?['department'] as String?,
+    supervisorName: profile?['supervisorName'] as String?,
     type: category,
     fromDate: fromDate,
     toDate: toDate,

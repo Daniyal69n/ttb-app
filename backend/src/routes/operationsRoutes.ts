@@ -544,12 +544,13 @@ operationsRoutes.get("/leave/overview", requireAuth, async (req, res) => {
     LeavePolicy.findOne({ key: "company" }).lean(),
     LeaveApplication.find({ user: req.auth!.userId, ...range })
       .sort({ fromDate: -1 })
+      .populate("user", "fullName employeeId role profile")
       .populate("approver", "fullName")
       .lean(),
     canManage
       ? LeaveApplication.find({ ...range })
           .sort({ createdAt: -1 })
-          .populate("user", "fullName employeeId role")
+          .populate("user", "fullName employeeId role profile")
           .populate("approver", "fullName")
           .lean()
       : Promise.resolve([]),
@@ -1265,12 +1266,13 @@ operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, require
 operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async (req, res) => {
   const parsed = z.object({
     amount: z.coerce.number().positive().max(1000000000),
-    expenseType: z.enum(["OPEX", "OEX", "CAPEX", "OTHER", "ADVANCE"]),
+    expenseType: z.enum(["OPEX", "OEX", "CAPEX", "OTHER"]),
     category: z.string().trim().min(1).max(80),
     description: z.string().trim().max(2000).optional(),
     expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    advanceAmount: z.coerce.number().min(0).max(1000000000).optional(),
   }).safeParse(req.body);
-  if (!parsed.success) return fail(res, 400, "Invalid expense data", "VALIDATION_ERROR");
+  if (!parsed.success) return fail(res, 400, "Invalid expense data. Choose OPEX, CAPEX, or OTHER, then enter any company advance as an amount.", "VALIDATION_ERROR");
   const parsedDate = new Date(`${parsed.data.expenseDate}T00:00:00Z`);
   if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== parsed.data.expenseDate) {
     return fail(res, 400, "Expense date is invalid", "VALIDATION_ERROR");
@@ -1287,20 +1289,7 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
   } catch {
     return fail(res, 503, "Receipt upload is unavailable.", "SERVICE_UNAVAILABLE");
   }
-  const advances = await Expense.find({
-    employee: req.auth!.userId,
-    expenseType: "ADVANCE",
-    approvalStatus: "Approved",
-  }).select("amount");
-  const consumed = await Expense.find({
-    employee: req.auth!.userId,
-    advanceApplied: { $gt: 0 },
-  }).select("advanceApplied");
-  const outstanding = advances.reduce((sum, item) => sum + item.amount, 0)
-    - consumed.reduce((sum, item) => sum + (item.advanceApplied || 0), 0);
-  const advanceApplied = parsed.data.expenseType === "ADVANCE"
-    ? 0
-    : Math.min(Math.max(0, outstanding), parsed.data.amount);
+  const advanceApplied = Math.min(parsed.data.advanceAmount ?? 0, parsed.data.amount);
   const expense = await Expense.create({
     employee: req.auth!.userId, amount: parsed.data.amount, expenseType: parsed.data.expenseType,
     category: parsed.data.category,
@@ -1308,12 +1297,29 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
     advanceApplied,
     receipt: { publicId: uploaded.public_id, secureUrl: uploaded.secure_url, resourceType: uploaded.resource_type, format: uploaded.format, bytes: uploaded.bytes, uploadedBy: req.auth!.userId, uploadedAt: new Date() },
   });
-  await Notification.create({
-    recipient: req.auth!.userId,
-    type: "EXPENSE_SUBMITTED",
-    title: "Expense submitted",
-    message: `${parsed.data.expenseType} expense for ${parsed.data.category} is awaiting approval.`,
-  });
+  const payable = parsed.data.amount - advanceApplied;
+  const advanceNote = advanceApplied > 0
+    ? ` Expense PKR ${parsed.data.amount}. Company advance PKR ${advanceApplied}. Payable PKR ${payable}.`
+    : "";
+  const approvers = await User.find({
+    role: { $in: ["GM Admin", "CEO Super Admin"] },
+    status: "Approved",
+  }).select("_id");
+  const employee = await User.findById(req.auth!.userId).select("fullName employeeId");
+  await Notification.create([
+    {
+      recipient: req.auth!.userId,
+      type: "EXPENSE_SUBMITTED",
+      title: "Expense submitted",
+      message: `${parsed.data.expenseType} expense for ${parsed.data.category} is awaiting approval.${advanceNote}`,
+    },
+    ...approvers.map((approver) => ({
+      recipient: approver._id,
+      type: "EXPENSE_SUBMITTED",
+      title: advanceApplied > 0 ? "Expense with company advance" : "Expense needs approval",
+      message: `${employee?.fullName || "An employee"}${employee?.employeeId ? ` (${employee.employeeId})` : ""} submitted PKR ${parsed.data.amount}.${advanceNote}`,
+    })),
+  ]);
   return ok(res, expense, 201);
 });
 

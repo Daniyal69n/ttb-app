@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/dispose_after_frame.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/daily_work_report.dart';
 import '../services/api_daily_work_report_service.dart';
@@ -47,7 +48,9 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
 
   Future<void> _refresh() async {
     final next = widget.service.fetchReports();
-    setState(() => _reports = next);
+    setState(() {
+      _reports = next;
+    });
     try {
       await next;
     } on ApiException catch (error) {
@@ -279,14 +282,14 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => closeDialog(context),
             child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () {
               if (reason.text.trim().isNotEmpty &&
                   changes.text.trim().isNotEmpty) {
-                Navigator.pop(context, (
+                closeDialog(context, (
                   reason.text.trim(),
                   changes.text.trim(),
                 ));
@@ -297,8 +300,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
         ],
       ),
     );
-    reason.dispose();
-    changes.dispose();
+    disposeAfterFrame([reason, changes]);
     return result;
   }
 
@@ -338,7 +340,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => closeDialog(context),
             child: const Text('Cancel'),
           ),
           TextButton(
@@ -347,7 +349,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
                   (override && reason.text.trim().isEmpty)) {
                 return;
               }
-              Navigator.pop(
+              closeDialog(
                 context,
                 _ReviewDecision(
                   approve: false,
@@ -361,7 +363,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
           FilledButton(
             onPressed: () {
               if (override && reason.text.trim().isEmpty) return;
-              Navigator.pop(
+              closeDialog(
                 context,
                 _ReviewDecision(
                   approve: true,
@@ -375,8 +377,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
         ],
       ),
     );
-    remarks.dispose();
-    reason.dispose();
+    disposeAfterFrame([remarks, reason]);
     return result;
   }
 
@@ -683,7 +684,7 @@ class _DailyReportEditorState extends State<_DailyReportEditor> {
   late final TextEditingController _pending;
   late final TextEditingController _delay;
   late final TextEditingController _hours;
-  late final TextEditingController _materials;
+  final List<_MaterialEntry> _materials = [];
   late final TextEditingController _issues;
   late final TextEditingController _remarks;
   final Set<String> _expenseIds = {};
@@ -706,13 +707,14 @@ class _DailyReportEditorState extends State<_DailyReportEditor> {
     _hours = TextEditingController(
       text: report == null ? '' : report.workingHours.toString(),
     );
-    _materials = TextEditingController(
-      text:
-          report?.materials
-              .map((item) => '${item.name}: ${item.quantity}')
-              .join('\n') ??
-          '',
-    );
+    final savedMaterials = report?.materials ?? const <DailyReportMaterial>[];
+    if (savedMaterials.isEmpty) {
+      _materials.add(_MaterialEntry());
+    } else {
+      for (final item in savedMaterials) {
+        _materials.add(_MaterialEntry(name: item.name, quantity: item.quantity));
+      }
+    }
     _issues = TextEditingController(text: report?.issues ?? '');
     _remarks = TextEditingController(text: report?.additionalRemarks ?? '');
     _expenseIds.addAll(report?.expenseIds ?? const []);
@@ -728,7 +730,9 @@ class _DailyReportEditorState extends State<_DailyReportEditor> {
     _pending.dispose();
     _delay.dispose();
     _hours.dispose();
-    _materials.dispose();
+    for (final item in _materials) {
+      item.dispose();
+    }
     _issues.dispose();
     _remarks.dispose();
     super.dispose();
@@ -766,13 +770,11 @@ class _DailyReportEditorState extends State<_DailyReportEditor> {
   void _save() {
     if (!_formKey.currentState!.validate()) return;
     final materials = <Map<String, String>>[];
-    for (final line in _materials.text.split('\n')) {
-      if (line.trim().isEmpty) continue;
-      final separator = line.indexOf(':');
-      materials.add({
-        'name': line.substring(0, separator).trim(),
-        'quantity': line.substring(separator + 1).trim(),
-      });
+    for (final item in _materials) {
+      final name = item.name.text.trim();
+      final quantity = item.quantity.text.trim();
+      if (name.isEmpty && quantity.isEmpty) continue;
+      materials.add({'name': name, 'quantity': quantity});
     }
     Navigator.pop(
       context,
@@ -855,27 +857,80 @@ class _DailyReportEditorState extends State<_DailyReportEditor> {
                     return null;
                   },
                 ),
-                TextFormField(
-                  controller: _materials,
-                  minLines: 1,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Materials / equipment',
-                    hintText: 'One per line: item name: quantity',
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 12, bottom: 4),
+                    child: Text(
+                      'Materials / equipment',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
-                  validator: (value) {
-                    for (final line in (value ?? '').split('\n')) {
-                      if (line.trim().isNotEmpty &&
-                          (!line.contains(':') ||
-                              line
-                                  .substring(line.indexOf(':') + 1)
-                                  .trim()
-                                  .isEmpty)) {
-                        return 'Use “item name: quantity” for each line';
-                      }
-                    }
-                    return null;
-                  },
+                ),
+                for (var index = 0; index < _materials.length; index++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextFormField(
+                            controller: _materials[index].name,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Item name',
+                            ),
+                            validator: (value) {
+                              final name = value?.trim() ?? '';
+                              final quantity = _materials[index].quantity.text
+                                  .trim();
+                              if (name.isEmpty && quantity.isNotEmpty) {
+                                return 'Enter the item name';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextFormField(
+                            controller: _materials[index].quantity,
+                            decoration: const InputDecoration(
+                              labelText: 'Quantity',
+                            ),
+                            validator: (value) {
+                              final quantity = value?.trim() ?? '';
+                              final name = _materials[index].name.text.trim();
+                              if (name.isNotEmpty && quantity.isEmpty) {
+                                return 'Enter quantity';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove item',
+                          onPressed: () => setState(() {
+                            _materials.removeAt(index).dispose();
+                            if (_materials.isEmpty) {
+                              _materials.add(_MaterialEntry());
+                            }
+                          }),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _materials.add(_MaterialEntry())),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add item'),
+                  ),
                 ),
                 _field(_issues, 'Issues and observations', lines: 2),
                 _field(_remarks, 'Additional remarks', lines: 2),
@@ -956,6 +1011,20 @@ class _DailyReportEditorState extends State<_DailyReportEditor> {
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
+}
+
+class _MaterialEntry {
+  _MaterialEntry({String name = '', String quantity = ''})
+    : name = TextEditingController(text: name),
+      quantity = TextEditingController(text: quantity);
+
+  final TextEditingController name;
+  final TextEditingController quantity;
+
+  void dispose() {
+    name.dispose();
+    quantity.dispose();
+  }
 }
 
 class _DailyReportDraft {

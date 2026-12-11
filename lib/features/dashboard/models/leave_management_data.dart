@@ -134,6 +134,8 @@ class LeaveApplication {
     required this.status,
     this.employeeName,
     this.employeeRole,
+    this.department,
+    this.supervisorName,
     this.dayBreakdown = const [],
     this.approvalComment,
     this.approvalRecords = const [],
@@ -152,6 +154,8 @@ class LeaveApplication {
   final LeaveStatus status;
   final String? employeeName;
   final String? employeeRole;
+  final String? department;
+  final String? supervisorName;
   final List<LeaveDayBreakdown> dayBreakdown;
   final String? approvalComment;
   final List<LeaveApprovalRecord> approvalRecords;

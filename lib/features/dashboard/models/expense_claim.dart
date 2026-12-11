@@ -14,6 +14,7 @@ class ExpenseClaim {
     required this.receiptUrl,
     this.description,
     this.decisionReason,
+    this.advanceApplied = 0,
   });
 
   final String id;
@@ -28,6 +29,10 @@ class ExpenseClaim {
   final String receiptUrl;
   final String? description;
   final String? decisionReason;
+  final double advanceApplied;
+
+  double get payableAmount =>
+      (amount - advanceApplied).clamp(0, amount).toDouble();
 
   factory ExpenseClaim.fromJson(Map<String, dynamic> json) {
     final employeeValue = json['employee'];
@@ -65,6 +70,7 @@ class ExpenseClaim {
       receiptUrl: receipt['secureUrl'] as String,
       description: json['description'] as String?,
       decisionReason: json['decisionReason'] as String?,
+      advanceApplied: (json['advanceApplied'] as num?)?.toDouble() ?? 0,
     );
   }
 }

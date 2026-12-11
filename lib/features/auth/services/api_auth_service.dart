@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../../core/network/api_client.dart';
 import '../models/auth_session.dart';
 import 'auth_service.dart';
@@ -73,10 +75,22 @@ class ApiAuthService implements AuthService {
     required bool rememberMe,
   }) async {
     try {
+      if (kIsWeb && apiHostIsDeviceLocal(ApiClient.instance.baseUrl)) {
+        final response = await ApiClient.instance.post('/auth/dev-login', {
+          'identifier': identifier,
+          'password': password,
+        });
+        return _completeSignIn(response);
+      }
       final identityService = deviceIdentityService;
-      if (identityService is WebDeviceIdentityService) {
+      final webIdentity = identityService is WebDeviceIdentityService
+          ? identityService
+          : kIsWeb
+          ? const WebDeviceIdentityService()
+          : null;
+      if (webIdentity != null) {
         return await _signInWithPasskey(
-          identityService,
+          webIdentity,
           identifier: identifier,
           password: password,
         );

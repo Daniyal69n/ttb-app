@@ -615,6 +615,56 @@ authRoutes.post("/webauthn/login/verify", webAuthnLimiter, async (req, res) => {
   });
 });
 
+authRoutes.post("/dev-login", loginLimiter, async (req, res) => {
+  if (env.nodeEnv !== "development") return fail(res, 404, "Route not found", "NOT_FOUND");
+  const parsed = z.object({
+    identifier: z.string().min(3),
+    password: z.string().min(1),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "Invalid login request", "VALIDATION_ERROR");
+  const identifier = parsed.data.identifier.trim().toLowerCase();
+  const user = await User.findOne({
+    $or: [
+      { email: identifier },
+      { phone: parsed.data.identifier.trim() },
+      { employeeId: parsed.data.identifier.trim() },
+    ],
+  }).select("+passwordHash");
+  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    return fail(res, 401, "Invalid credentials", "INVALID_CREDENTIALS");
+  }
+  if (user.status !== "Approved") return fail(res, 403, "Account approval is pending or inactive", "ACCOUNT_INACTIVE");
+  const activeDevice = await RegisteredDevice.findOne({ user: user._id, status: "Active" }).sort({ createdAt: -1 });
+  if (!activeDevice) return fail(res, 403, "This account has no approved device yet", "DEVICE_INACTIVE");
+  const authVersion = user.authVersion ?? 0;
+  const access = jwt.sign(
+    { sub: user._id.toString(), role: user.role, deviceId: activeDevice._id.toString(), ver: authVersion },
+    env.accessSecret,
+    { expiresIn: "12h" },
+  );
+  const refresh = jwt.sign(
+    { sub: user._id.toString(), role: user.role, deviceId: activeDevice._id.toString(), ver: authVersion },
+    env.refreshSecret,
+    { expiresIn: "12h" },
+  );
+  user.lastLoginAt = new Date();
+  await user.save();
+  return ok(res, {
+    accessToken: access,
+    refreshToken: refresh,
+    user: {
+      id: user._id,
+      employeeId: user.employeeId,
+      name: user.fullName,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      status: user.status,
+      profile: user.profile,
+    },
+  });
+});
+
 authRoutes.post("/login", loginLimiter, async (req, res) => {
   const parsed = z.object({
     identifier: z.string().min(3),

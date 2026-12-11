@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/dispose_after_frame.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/leave_management_data.dart';
 import '../services/leave_application_pdf.dart';
@@ -2908,8 +2909,7 @@ class _RejectionReasonDialogState extends State<_RejectionReasonDialog> {
       setState(() => _error = 'A rejection reason is required.');
       return;
     }
-    FocusScope.of(context).unfocus();
-    Navigator.pop(context, value);
+    closeDialog(context, value);
   }
 
   @override
@@ -2942,7 +2942,7 @@ class _RejectionReasonDialogState extends State<_RejectionReasonDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => closeDialog(context),
           child: const Text('Cancel'),
         ),
         FilledButton(onPressed: _submit, child: const Text('Reject')),
@@ -2987,14 +2987,11 @@ class _LeaveChangeReasonDialogState extends State<_LeaveChangeReasonDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => closeDialog(context),
           child: const Text('Close'),
         ),
         FilledButton(
-          onPressed: () {
-            FocusScope.of(context).unfocus();
-            Navigator.pop(context, _controller.text.trim());
-          },
+          onPressed: () => closeDialog(context, _controller.text.trim()),
           child: const Text('Request approval'),
         ),
       ],

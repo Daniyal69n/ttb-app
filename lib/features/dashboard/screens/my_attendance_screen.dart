@@ -2416,6 +2416,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
   static const _categories = ['Transport', 'Food', 'Purchases', 'Other'];
 
   final _picker = ImagePicker();
+  final _advanceController = TextEditingController();
   final List<_ExpenseDraft> _drafts = [];
   _ExpenseType? _expenseType;
   bool _noExpenses = false;
@@ -2424,10 +2425,16 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
 
   @override
   void dispose() {
+    _advanceController.dispose();
     for (final draft in _drafts) {
       draft.dispose();
     }
     super.dispose();
+  }
+
+  double get _advance {
+    final amount = double.tryParse(_advanceController.text.trim());
+    return amount != null && amount > 0 ? amount : 0;
   }
 
   double get _total => _drafts.fold(0, (total, draft) {
@@ -2534,7 +2541,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
 
   void _addExpense() {
     if (_expenseType == null) {
-      setState(() => _validationError = 'Choose OEX, CAPEX, OTHER, or ADVANCE first.');
+      setState(() => _validationError = 'Choose OPEX, CAPEX, or OTHER first.');
       return;
     }
     setState(() {
@@ -2560,11 +2567,23 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
 
   Future<void> _submitExpense() async {
     if (_expenseType == null) {
-      setState(() => _validationError = 'Choose OEX, CAPEX, OTHER, or ADVANCE first.');
+      setState(() => _validationError = 'Choose OPEX, CAPEX, or OTHER first.');
       return;
     }
     if (_drafts.isEmpty) {
       setState(() => _validationError = 'Add at least one expense entry.');
+      return;
+    }
+    final advanceText = _advanceController.text.trim();
+    if (advanceText.isNotEmpty && double.tryParse(advanceText) == null) {
+      setState(() => _validationError = 'Enter a valid company advance amount.');
+      return;
+    }
+    if (_advance > _total) {
+      setState(
+        () => _validationError =
+            'The company advance cannot be more than the expense total.',
+      );
       return;
     }
     for (final draft in _drafts) {
@@ -2602,13 +2621,19 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
       _validationError = null;
     });
     final entries = <_ExpenseEntry>[];
+    var advanceRemaining = _advance;
     try {
       for (final draft in _drafts) {
         final amount = double.parse(draft.amountController.text.trim());
+        final appliedAdvance = advanceRemaining <= 0
+            ? 0.0
+            : (advanceRemaining < amount ? advanceRemaining : amount);
+        advanceRemaining -= appliedAdvance;
         final claim = draft.submittedClaim;
         if (claim == null) {
           final saved = await widget.expenseService.submit(
             amount: amount,
+            advanceAmount: appliedAdvance,
             expenseType: _expenseType!.name.toUpperCase(),
             category: draft.category!,
             expenseDate: widget.attendanceDate.toIso8601String().substring(
@@ -2763,7 +2788,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                     return Expanded(
                       child: Padding(
                         padding: EdgeInsets.only(
-                          right: type == _ExpenseType.advance ? 0 : 6,
+                          right: type == _ExpenseType.other ? 0 : 6,
                         ),
                         child: InkWell(
                           key: ValueKey('expense-type-${type.name}'),
@@ -2847,6 +2872,32 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('company-advance'),
+                  controller: _advanceController,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+                  ],
+                  style: const TextStyle(color: AppColors.white),
+                  decoration: _entryDecoration(
+                    'Company advance received (PKR)',
+                    prefixText: 'PKR ',
+                  ),
+                  onChanged: (_) => setState(() => _validationError = null),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'If the company already gave cash, enter it here. '
+                  'It is subtracted from the expense and shown to admin.',
+                  style: TextStyle(
+                    color: AppColors.white.withValues(alpha: 0.48),
+                    fontSize: 10,
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(13),
                   decoration: BoxDecoration(
@@ -2857,7 +2908,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                     children: [
                       Expanded(
                         child: Text(
-                          '${_expenseType?.label ?? 'Expenses'} subtotal · '
+                          '${_expenseType?.label ?? 'Expenses'} · '
                           '${_drafts.length} entries',
                           style: const TextStyle(
                             color: AppColors.white,
@@ -2875,6 +2926,14 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                     ],
                   ),
                 ),
+                if (_advance > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Advance PKR ${_advance.toStringAsFixed(2)} · payable PKR '
+                    '${(_total - _advance).toStringAsFixed(2)}',
+                    style: const TextStyle(color: AppColors.white, fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Text(
                   'A receipt is required. Submitted expenses are stored '
@@ -3171,10 +3230,9 @@ class _CheckoutSubmission {
 }
 
 enum _ExpenseType {
-  oex('OEX', 'Operating expense'),
+  opex('OPEX', 'Operating expense'),
   capex('CAPEX', 'Capital expenditure'),
-  other('OTHER', 'Other expense'),
-  advance('ADVANCE', 'Cash advance');
+  other('OTHER', 'Other expense');
 
   const _ExpenseType(this.label, this.description);
 
