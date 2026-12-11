@@ -1,3 +1,4 @@
+import ExcelJS from "exceljs";
 import { Router } from "express";
 import mongoose from "mongoose";
 import multer from "multer";
@@ -1400,9 +1401,9 @@ operationsRoutes.get("/audit", requireAuth, requireRoles("CEO Super Admin", "GM 
   return ok(res, { items, pagination: { page, limit, total } });
 });
 
-function sheetXml(name: string, rows: string[][]) {
-  const cells = rows.map((row) => `<Row>${row.map((value) => `<Cell><Data ss:Type="String">${String(value ?? "").replace(/[&<>]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[char] ?? char))}</Data></Cell>`).join("")}</Row>`).join("");
-  return `<Worksheet ss:Name="${name}"><Table>${cells}</Table></Worksheet>`;
+function addSheet(workbook: ExcelJS.Workbook, name: string, rows: unknown[][]) {
+  const sheet = workbook.addWorksheet(name);
+  for (const row of rows) sheet.addRow(row.map((value) => value == null ? "" : String(value)));
 }
 
 operationsRoutes.get("/exports/records", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (_req, res) => {
@@ -1413,14 +1414,14 @@ operationsRoutes.get("/exports/records", requireAuth, requireRoles("CEO Super Ad
     Expense.find().select("expenseType category amount expenseDate approvalStatus advanceApplied").sort({ createdAt: -1 }).limit(2000).populate("employee", "fullName employeeId").lean(),
     InventoryItem.find().select("name usableStock damagedStock lostStock").sort({ name: 1 }).lean(),
   ]);
-  const workbook = `<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${[
-    sheetXml("Accounts", [["Employee ID", "Name", "Email", "Phone", "Role", "Status"], ...users.map((user) => [user.employeeId || "", user.fullName, user.email, user.phone, user.role, user.status])]),
-    sheetXml("Attendance", [["Employee ID", "Name", "Date", "Status", "Minutes"], ...attendance.map((day) => [day.user?.employeeId || "", day.user?.fullName || "", day.date, day.status, String(day.totalWorkingMinutes || 0)])]),
-    sheetXml("Leave", [["Employee ID", "Name", "Type", "From", "To", "Status"], ...leaves.map((leave) => [leave.user?.employeeId || "", leave.user?.fullName || "", leave.category, leave.fromDate, leave.toDate || "", leave.status])]),
-    sheetXml("Expenses", [["Employee ID", "Name", "Type", "Category", "Amount", "Advance deducted", "Date", "Status"], ...expenses.map((expense) => [expense.employee?.employeeId || "", expense.employee?.fullName || "", expense.expenseType, expense.category, String(expense.amount), String(expense.advanceApplied || 0), expense.expenseDate, expense.approvalStatus])]),
-    sheetXml("Inventory", [["Item", "Usable", "Damaged", "Lost"], ...inventory.map((item) => [item.name, String(item.usableStock), String(item.damagedStock), String(item.lostStock)])]),
-  ].join("")}</Workbook>`;
-  res.setHeader("Content-Type", "application/vnd.ms-excel");
-  res.setHeader("Content-Disposition", "attachment; filename=ttb-opsdesk-records.xls");
-  return res.send(workbook);
+  const workbook = new ExcelJS.Workbook();
+  addSheet(workbook, "Accounts", [["Employee ID", "Name", "Email", "Phone", "Role", "Status"], ...users.map((user) => [user.employeeId || "", user.fullName, user.email, user.phone, user.role, user.status])]);
+  addSheet(workbook, "Attendance", [["Employee ID", "Name", "Date", "Status", "Minutes"], ...attendance.map((day) => [day.user?.employeeId || "", day.user?.fullName || "", day.date, day.status, day.totalWorkingMinutes || 0])]);
+  addSheet(workbook, "Leave", [["Employee ID", "Name", "Type", "From", "To", "Status"], ...leaves.map((leave) => [leave.user?.employeeId || "", leave.user?.fullName || "", leave.category, leave.fromDate, leave.toDate || "", leave.status])]);
+  addSheet(workbook, "Expenses", [["Employee ID", "Name", "Type", "Category", "Amount", "Advance deducted", "Date", "Status"], ...expenses.map((expense) => [expense.employee?.employeeId || "", expense.employee?.fullName || "", expense.expenseType, expense.category, expense.amount, expense.advanceApplied || 0, expense.expenseDate, expense.approvalStatus])]);
+  addSheet(workbook, "Inventory", [["Item", "Usable", "Damaged", "Lost"], ...inventory.map((item) => [item.name, item.usableStock, item.damagedStock, item.lostStock])]);
+  const file = Buffer.from(await workbook.xlsx.writeBuffer());
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.setHeader("Content-Disposition", "attachment; filename=ttb-opsdesk-records.xlsx");
+  return res.send(file);
 });
