@@ -183,8 +183,8 @@ LeavePolicy _policy(Map<String, dynamic> json) {
       if (rawEntitlements['EOL'] is num)
         LeaveType.extraordinary: _number(rawEntitlements['EOL']),
     },
-    holidays: _list(json['holidays']).map(_date),
-    gazettedHolidays: _list(json['gazettedHolidays']).map(_date),
+    holidays: _listOrEmpty(json['holidays']).map(_date),
+    gazettedHolidays: _listOrEmpty(json['gazettedHolidays']).map(_date),
     companyHolidays: json['companyHolidays'] == null
         ? null
         : _list(json['companyHolidays']).map(_date),
@@ -209,7 +209,7 @@ LeaveApplication _application(Map<String, dynamic> json, LeavePolicy? policy) {
   final fromDate = _date(json['fromDate']);
   final toDate = json['toDate'] == null ? fromDate : _date(json['toDate']);
   final category = _leaveType(json['category'] as String);
-  final dayBreakdown = _list(json['dayBreakdown']);
+  final dayBreakdown = _listOrEmpty(json['dayBreakdown']);
   return LeaveApplication(
     id: _string(json['_id']),
     employeeId:
@@ -228,7 +228,8 @@ LeaveApplication _application(Map<String, dynamic> json, LeavePolicy? policy) {
     dayBreakdown: dayBreakdown.isEmpty
         ? _deriveBreakdown(fromDate, toDate, category)
         : dayBreakdown
-              .map((row) => _dayBreakdown(_map(row)))
+              .whereType<Map>()
+              .map((row) => _dayBreakdown(Map<String, dynamic>.from(row)))
               .toList(growable: false),
     approvalComment: json['reasonForDecision'] as String?,
     approvalRecords: _approvalRecords(json),
@@ -284,10 +285,15 @@ List<LeaveApprovalRecord> _approvalRecords(Map<String, dynamic> json) {
 }
 
 TeamLeaveRecord _teamLeave(Map<String, dynamic> json) {
-  final user = _map(json['user']);
+  final userValue = json['user'];
+  final user = userValue is Map
+      ? Map<String, dynamic>.from(userValue)
+      : const <String, dynamic>{};
   return TeamLeaveRecord(
-    employeeId: _string(user['_id']),
-    employeeName: _string(user['fullName']),
+    employeeId: user['_id']?.toString() ?? '',
+    employeeName: user['fullName'] is String && (user['fullName'] as String).isNotEmpty
+        ? user['fullName'] as String
+        : 'Unknown employee',
     department: user['role'] as String? ?? '',
     type: _leaveType(json['category'] as String),
     fromDate: _date(json['fromDate']),
@@ -393,3 +399,5 @@ List<dynamic> _list(Object? value) {
   }
   return value;
 }
+
+List<dynamic> _listOrEmpty(Object? value) => value is List ? value : const [];

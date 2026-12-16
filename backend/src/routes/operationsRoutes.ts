@@ -629,10 +629,33 @@ operationsRoutes.get("/leave/overview", requireAuth, async (req, res) => {
     return role !== "CEO Super Admin" && role !== "GM Admin";
   });
   const approvalRequests = teamLeaves.filter((application) => application.status === "Pending");
-  const withRequestedDays = (application: any) => ({
-    ...application,
-    requestedDays: leaveDaysForYear(application, year),
-  });
+  const withRequestedDays = (application: any) => {
+    const user = application.user && typeof application.user === "object"
+      ? application.user
+      : null;
+    const approver = application.approver && typeof application.approver === "object"
+      ? application.approver
+      : null;
+    return {
+      ...application,
+      _id: application._id?.toString?.() ?? "",
+      user: {
+        _id: user?._id?.toString?.() || "unknown",
+        fullName: user?.fullName || "Unknown employee",
+        employeeId: user?.employeeId || "",
+        role: user?.role || "",
+        profile: user?.profile || {},
+      },
+      approver: approver
+        ? {
+            _id: approver._id?.toString?.() || "",
+            fullName: approver.fullName || "Approver",
+          }
+        : null,
+      dayBreakdown: Array.isArray(application.dayBreakdown) ? application.dayBreakdown : [],
+      requestedDays: leaveDaysForYear(application, year),
+    };
+  };
   return ok(res, {
     policy: visiblePolicy,
     balances,
