@@ -11,6 +11,7 @@ import '../widgets/zoomable_pdf_page.dart';
 import '../services/tentative_sheet_service.dart';
 import '../widgets/notification_popup_host.dart';
 import '../widgets/extra_duties_card.dart';
+import '../widgets/open_session_location_keeper.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({
@@ -23,7 +24,8 @@ class AdminDashboardScreen extends StatelessWidget {
   final TentativeSheetService sheetService;
 
   @override
-  Widget build(BuildContext context) => NotificationPopupHost(
+  Widget build(BuildContext context) => OpenSessionLocationKeeper(
+    child: NotificationPopupHost(
     child: Scaffold(
     backgroundColor: AppColors.black,
     appBar: AppBar(
@@ -160,6 +162,7 @@ class AdminDashboardScreen extends StatelessWidget {
           ],
         ],
       ),
+    ),
     ),
     ),
   );

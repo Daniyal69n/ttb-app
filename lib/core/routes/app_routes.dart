@@ -45,11 +45,12 @@ abstract final class AppRoutes {
   static const securityApprovals = '/security-approvals';
 
   static String dashboardForRole(UserRole role) => switch (role) {
-    UserRole.employee || UserRole.manager => employeeDashboard,
-    UserRole.administrator => adminDashboard,
-    UserRole.gmAdministrator => gmAdminDashboard,
+    UserRole.employee ||
+    UserRole.manager ||
+    UserRole.administrator ||
+    UserRole.gmAdministrator ||
+    UserRole.storeKeeper => employeeDashboard,
     UserRole.ceoSuperAdmin => ceoDashboard,
-    UserRole.storeKeeper => storeManagement,
   };
 
   static const AuthService _authService = ApiAuthService();
@@ -76,7 +77,10 @@ abstract final class AppRoutes {
       final session = ModalRoute.of(context)?.settings.arguments;
       if (session is! AuthSession ||
           (session.user.role != UserRole.employee &&
-              session.user.role != UserRole.manager)) {
+              session.user.role != UserRole.manager &&
+              session.user.role != UserRole.administrator &&
+              session.user.role != UserRole.gmAdministrator &&
+              session.user.role != UserRole.storeKeeper)) {
         return LoginScreen(authService: _authService);
       }
       return _securityGate(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
@@ -6,6 +7,7 @@ import '../../../core/utils/dispose_after_frame.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/expense_claim.dart';
 import '../services/api_expense_service.dart';
+import '../services/expense_settlement_pdf.dart';
 
 class ExpenseManagementScreen extends StatefulWidget {
   const ExpenseManagementScreen({
@@ -149,6 +151,11 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
     }
   }
 
+  Future<void> _printSettlement(ExpenseClaim claim) async {
+    final document = await const ExpenseSettlementPdf().build(claim);
+    await Printing.layoutPdf(onLayout: (_) => document.save());
+  }
+
   void _showError(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -242,10 +249,37 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                                 ),
                               ),
                             ),
-                            Text(_statusLabel(claim.status)),
+                            Text(
+                              _statusLabel(claim.status),
+                              style: TextStyle(
+                                color: _paymentColor(claim.status),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ],
                         ),
                         if (_canReview) Text(claim.employeeName),
+                        Text('Shared: ${_dateTime(claim.submittedAt)}'),
+                        if (claim.status == ExpenseClaimStatus.approved ||
+                            claim.status == ExpenseClaimStatus.paid)
+                          Text(
+                            'Approved: ${claim.decidedAt == null ? 'time not recorded' : _dateTime(claim.decidedAt!)}',
+                          ),
+                        if (claim.status == ExpenseClaimStatus.rejected)
+                          Text(
+                            'Rejected: ${claim.decidedAt == null ? 'time not recorded' : _dateTime(claim.decidedAt!)}',
+                          ),
+                        Text(
+                          claim.status == ExpenseClaimStatus.paid
+                              ? 'Paid: ${claim.paidAt == null ? 'time not recorded' : _dateTime(claim.paidAt!)}'
+                              : claim.status == ExpenseClaimStatus.approved
+                              ? 'Paid: Not yet'
+                              : 'Paid: —',
+                          style: TextStyle(
+                            color: _paymentColor(claim.status),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                         Text(
                           'PKR ${claim.amount.toStringAsFixed(2)} · '
                           '${_date(claim.expenseDate)}',
@@ -266,6 +300,11 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                               onPressed: () => _showReceipt(claim),
                               icon: const Icon(Icons.receipt_long_outlined),
                               label: const Text('View receipt'),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _printSettlement(claim),
+                              icon: const Icon(Icons.picture_as_pdf_outlined),
+                              label: const Text('Download form'),
                             ),
                             if (_canReview &&
                                 claim.status == ExpenseClaimStatus.pending) ...[
@@ -305,10 +344,23 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
 
   String _statusLabel(ExpenseClaimStatus status) => switch (status) {
     ExpenseClaimStatus.pending => 'PENDING',
-    ExpenseClaimStatus.approved => 'APPROVED',
+    ExpenseClaimStatus.approved => 'UNPAID',
     ExpenseClaimStatus.rejected => 'REJECTED',
     ExpenseClaimStatus.paid => 'PAID',
   };
+
+  String _dateTime(DateTime value) => '${_date(value)} ${_time(value)}';
+
+  Color _paymentColor(ExpenseClaimStatus status) => switch (status) {
+    ExpenseClaimStatus.paid => const Color(0xFF31C982),
+    ExpenseClaimStatus.approved => const Color(0xFFFFB454),
+    ExpenseClaimStatus.rejected => const Color(0xFFE47777),
+    ExpenseClaimStatus.pending => AppColors.white,
+  };
+
+  String _time(DateTime value) =>
+      '${value.hour.toString().padLeft(2, '0')}:'
+      '${value.minute.toString().padLeft(2, '0')}';
 
   String _date(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/'

@@ -548,6 +548,13 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
 
   String _periodLabel() => '${_monthName(_month)} $_year';
 
+  String _selectedEmployeeName() {
+    for (final employee in _employees) {
+      if (employee.id == _selectedEmployeeId) return employee.name;
+    }
+    return 'Selected employee';
+  }
+
   void _message(String message, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -600,8 +607,58 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
     );
   }
 
-  Widget _buildPayrollTab() {
+  PayrollSummary? _visiblePayroll() {
     final payroll = _payroll;
+    if (payroll == null) return null;
+    final selectedId = _selectedEmployeeId;
+    if (selectedId == null) return payroll;
+    PayrollEmployee? employee;
+    for (final item in _employees) {
+      if (item.id == selectedId) employee = item;
+    }
+    final items = payroll.items
+        .where((record) => _recordMatchesEmployee(record, employee, selectedId))
+        .toList(growable: false);
+    if (items.isEmpty) {
+      return PayrollSummary(
+        totalEmployees: 1,
+        employeesWithSalary: employee?.monthlySalary == null ? 0 : 1,
+        monthlySalary: employee?.monthlySalary ?? 0,
+        lwpDays: 0,
+        halfDays: 0,
+        lwpDeduction: 0,
+        totalPayable: 0,
+        pendingApprovals: 0,
+        items: const [],
+      );
+    }
+    return PayrollSummary(
+      totalEmployees: items.length,
+      employeesWithSalary: items.length,
+      monthlySalary: items.fold(0, (sum, item) => sum + item.monthlySalary),
+      lwpDays: items.fold(0, (sum, item) => sum + item.lwpDays),
+      halfDays: items.fold(0, (sum, item) => sum + item.halfDays),
+      lwpDeduction: items.fold(0, (sum, item) => sum + item.deduction),
+      totalPayable: items.fold(0, (sum, item) => sum + item.netPayable),
+      pendingApprovals: items
+          .where((item) => item.status.toLowerCase() == 'pending')
+          .length,
+      items: items,
+    );
+  }
+
+  bool _recordMatchesEmployee(
+    PayrollRecord record,
+    PayrollEmployee? employee,
+    String selectedId,
+  ) {
+    if (record.userId == selectedId) return true;
+    final code = employee?.employeeId;
+    return code != null && code.isNotEmpty && record.employeeId == code;
+  }
+
+  Widget _buildPayrollTab() {
+    final payroll = _visiblePayroll();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -635,7 +692,9 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
             _summaryGrid(payroll),
             const SizedBox(height: 12),
             Text(
-              'Employee payroll · ${_periodLabel()}',
+              _selectedEmployeeId == null
+                  ? 'Employee payroll · ${_periodLabel()}'
+                  : '${_selectedEmployeeName()} · ${_periodLabel()}',
               style: const TextStyle(
                 color: AppColors.white,
                 fontSize: 18,
@@ -644,10 +703,13 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
             ),
             const SizedBox(height: 8),
             if (payroll.items.isEmpty)
-              const _EmptyPanel(
-                text:
-                    'No payroll records for this period. Calculate payroll '
-                    'after salaries are configured.',
+              _EmptyPanel(
+                text: _selectedEmployeeId == null
+                    ? 'No payroll records for this period. Calculate payroll '
+                          'after salaries are configured.'
+                    : 'No payroll record for ${_selectedEmployeeName()} in '
+                          'this month. Calculate this employee after the '
+                          'salary is configured.',
               )
             else
               for (final record in payroll.items) _payrollCard(record),

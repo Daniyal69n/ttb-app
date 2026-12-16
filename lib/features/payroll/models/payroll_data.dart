@@ -54,6 +54,7 @@ class SalaryHistoryEntry {
 class PayrollRecord {
   const PayrollRecord({
     required this.id,
+    this.userId,
     required this.employeeId,
     required this.employeeName,
     required this.monthlySalary,
@@ -70,6 +71,7 @@ class PayrollRecord {
   });
 
   final String id;
+  final String? userId;
   final String employeeId;
   final String employeeName;
   final double monthlySalary;
@@ -86,6 +88,7 @@ class PayrollRecord {
 
   factory PayrollRecord.fromJson(Map<String, dynamic> json) => PayrollRecord(
     id: json['id'] as String,
+    userId: json['userId'] as String?,
     employeeId: json['employeeId'] as String,
     employeeName: json['employeeName'] as String? ?? 'Unknown employee',
     monthlySalary: (json['monthlySalary'] as num).toDouble(),

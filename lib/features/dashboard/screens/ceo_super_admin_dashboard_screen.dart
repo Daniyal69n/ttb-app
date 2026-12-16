@@ -14,6 +14,7 @@ import 'duty_grants_screen.dart';
 import 'leave_management_screen.dart';
 import '../services/api_leave_management_service.dart';
 import '../widgets/notification_popup_host.dart';
+import '../widgets/open_session_location_keeper.dart';
 import '../services/api_tentative_sheet_service.dart';
 import '../services/company_records_export.dart';
 import '../../payroll/screens/ceo_payroll_screen.dart';
@@ -37,7 +38,8 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
       );
     }
 
-    return NotificationPopupHost(
+    return OpenSessionLocationKeeper(
+      child: NotificationPopupHost(
       child: Scaffold(
       backgroundColor: AppColors.black,
       appBar: AppBar(
@@ -329,6 +331,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
           const _AuthorityHierarchyCard(),
         ],
       ),
+    ),
     ),
     );
   }

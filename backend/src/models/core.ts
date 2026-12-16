@@ -97,6 +97,7 @@ const attendanceSessionSchema = new Schema({
   checkOutAt: Date,
   checkInLocation: { latitude: Number, longitude: Number, address: String, accuracy: Number },
   checkOutLocation: { latitude: Number, longitude: Number, address: String, accuracy: Number },
+  lastKnownLocation: { latitude: Number, longitude: Number, address: String, accuracy: Number, capturedAt: Date },
   workingMinutes: { type: Number, default: 0 },
   lateApprovalStatus: { type: String, enum: ["Pending", "Approved", "Rejected"] },
   lateApprovalReason: String,
@@ -230,6 +231,7 @@ export const Expense = mongoose.models.Expense || mongoose.model("Expense", new 
   description: String,
   expenseDate: { type: String, required: true },
   approvalStatus: { type: String, enum: ["Pending", "Approved", "Rejected", "Paid"], default: "Pending", index: true },
+  decidedAt: Date,
   paidAt: Date,
   paidBy: { type: Schema.Types.ObjectId, ref: "User" },
   receipt: {

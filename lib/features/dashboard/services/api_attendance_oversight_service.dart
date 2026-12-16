@@ -69,25 +69,19 @@ class ApiAttendanceOversightService implements AttendanceOversightService {
         }
         final day = Map<String, dynamic>.from(item);
         final user = _map(day['user']);
-        if (user == null) {
-          throw const ApiException('An attendance record has no employee.');
-        }
-        final userId = _id(user['_id']);
-        final name = user['fullName'] is String
-            ? user['fullName'] as String
+        final userId = _id(user?['_id']) ?? _id(day['_id']);
+        final name = user?['fullName'] is String
+            ? user!['fullName'] as String
             : 'Unknown employee';
         final date = DateTime.tryParse('${day['date']}');
-        if (userId == null || date == null) {
-          throw const ApiException('An attendance record was invalid.');
-        }
+        if (userId == null || date == null) continue;
         final sessions = day['sessions'];
         if (sessions is List) {
           for (final value in sessions) {
             final session = _map(value);
-            if (session == null) {
-              throw const ApiException('An attendance session was invalid.');
-            }
-            records.add(_record(session, userId, name, user['role'], date));
+            if (session == null) continue;
+            final record = _record(session, userId, name, user?['role'], date);
+            if (record != null) records.add(record);
           }
         }
         if (day['status'] == 'LWP' && (sessions is! List || sessions.isEmpty)) {
@@ -96,7 +90,7 @@ class ApiAttendanceOversightService implements AttendanceOversightService {
               id: '${day['_id']}',
               userId: userId,
               name: name,
-              role: _role(user['role']),
+              role: _role(user?['role']),
               date: date,
               checkInAt: null,
               checkInLocation: null,
@@ -151,7 +145,7 @@ class ApiAttendanceOversightService implements AttendanceOversightService {
     }, authenticated: true);
   }
 
-  AttendancePreviewRecord _record(
+  AttendancePreviewRecord? _record(
     Map<String, dynamic> session,
     String userId,
     String name,
@@ -160,9 +154,7 @@ class ApiAttendanceOversightService implements AttendanceOversightService {
   ) {
     final checkInAt = DateTime.tryParse('${session['checkInAt']}')?.toLocal();
     final id = _id(session['_id']);
-    if (checkInAt == null || id == null) {
-      throw const ApiException('An attendance session was invalid.');
-    }
+    if (checkInAt == null || id == null) return null;
     final checkOutAt = session['checkOutAt'] == null
         ? null
         : DateTime.tryParse('${session['checkOutAt']}')?.toLocal();

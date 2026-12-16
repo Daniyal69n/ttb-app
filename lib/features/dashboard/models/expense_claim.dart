@@ -1,5 +1,17 @@
 enum ExpenseClaimStatus { pending, approved, rejected, paid }
 
+String? _personName(Object? value) {
+  if (value is! Map) return null;
+  final name = value['fullName'];
+  return name is String && name.isNotEmpty ? name : null;
+}
+
+String? _personRole(Object? value) {
+  if (value is! Map) return null;
+  final role = value['role'];
+  return role is String && role.isNotEmpty ? role : null;
+}
+
 class ExpenseClaim {
   const ExpenseClaim({
     required this.id,
@@ -15,6 +27,13 @@ class ExpenseClaim {
     this.description,
     this.decisionReason,
     this.advanceApplied = 0,
+    this.decidedAt,
+    this.paidAt,
+    this.employeeRole,
+    this.approverName,
+    this.approverRole,
+    this.paidByName,
+    this.paidByRole,
   });
 
   final String id;
@@ -30,6 +49,13 @@ class ExpenseClaim {
   final String? description;
   final String? decisionReason;
   final double advanceApplied;
+  final DateTime? decidedAt;
+  final DateTime? paidAt;
+  final String? employeeRole;
+  final String? approverName;
+  final String? approverRole;
+  final String? paidByName;
+  final String? paidByRole;
 
   double get payableAmount =>
       (amount - advanceApplied).clamp(0, amount).toDouble();
@@ -72,6 +98,13 @@ class ExpenseClaim {
       description: json['description'] as String?,
       decisionReason: json['decisionReason'] as String?,
       advanceApplied: (json['advanceApplied'] as num?)?.toDouble() ?? 0,
+      decidedAt: DateTime.tryParse('${json['decidedAt']}')?.toLocal(),
+      paidAt: DateTime.tryParse('${json['paidAt']}')?.toLocal(),
+      employeeRole: employee['role'] as String?,
+      approverName: _personName(json['approver']),
+      approverRole: _personRole(json['approver']),
+      paidByName: _personName(json['paidBy']),
+      paidByRole: _personRole(json['paidBy']),
     );
   }
 }

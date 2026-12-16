@@ -15,7 +15,7 @@ import { attendanceRestoreQuery } from "../services/attendance.js";
 import { canAddCEODevice, canDecideDeviceRequest } from "../services/devicePolicy.js";
 import { calendarDaysBetween, leaveDaysForApplications, leaveDaysForYear, pairedHalfLeaveDays } from "../services/leaveDuration.js";
 import { attendanceRoster, buildAttendanceWorkbook } from "../services/attendanceSheet.js";
-import { attendanceNeedsExecutiveApproval, pakistanDateKey } from "../utils/date.js";
+import { attendanceNeedsExecutiveApproval, automaticCheckoutAt, pakistanDateKey } from "../utils/date.js";
 import { fail, ok } from "../utils/http.js";
 
 export const operationsRoutes = Router();
@@ -307,14 +307,28 @@ operationsRoutes.post("/attendance/check-out", requireAuth, async (req, res) => 
     longitude: z.number().min(-180).max(180),
     accuracy: z.number().nonnegative().optional(),
     address: z.string().optional(),
+    automatic: z.boolean().optional(),
   }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Valid GPS coordinates are required", "VALIDATION_ERROR");
   const session = await AttendanceSession.findOne({ user: req.auth!.userId, checkOutAt: { $exists: false } }).sort({ checkInAt: -1 });
   if (!session) return fail(res, 409, "No open attendance session", "CONFLICT");
-  const checkOutAt = new Date();
+  const now = new Date();
+  const scheduled = automaticCheckoutAt(session.checkInAt, now);
+  if (parsed.data.automatic && !scheduled) {
+    return fail(res, 409, "Automatic checkout is not due yet", "CONFLICT");
+  }
+  const checkOutAt = parsed.data.automatic ? scheduled! : now;
   const workingMinutes = Math.max(0, Math.floor((checkOutAt.getTime() - session.checkInAt.getTime()) / 60000));
+  const place = parsed.data.address?.trim();
   session.checkOutAt = checkOutAt;
-  session.checkOutLocation = { latitude: parsed.data.latitude, longitude: parsed.data.longitude, accuracy: parsed.data.accuracy, address: parsed.data.address };
+  session.checkOutLocation = {
+    latitude: parsed.data.latitude,
+    longitude: parsed.data.longitude,
+    accuracy: parsed.data.accuracy,
+    address: parsed.data.automatic
+      ? [place, "Automatic checkout at 6:01 PM"].filter(Boolean).join(" · ")
+      : parsed.data.address,
+  };
   session.workingMinutes = workingMinutes;
   await session.save();
   const date = pakistanDateKey(session.checkInAt);
@@ -326,7 +340,36 @@ operationsRoutes.post("/attendance/check-out", requireAuth, async (req, res) => 
     day.totalWorkingMinutes = all.reduce((sum, item) => sum + item.workingMinutes, 0);
     await day.save();
   }
+  if (parsed.data.automatic) {
+    await Notification.create({
+      recipient: req.auth!.userId,
+      type: "ATTENDANCE",
+      title: "Automatic check-out",
+      message: "You were checked out at 6:01 PM and your location was saved on the attendance record.",
+    });
+  }
   return ok(res, session);
+});
+
+operationsRoutes.post("/attendance/presence", requireAuth, async (req, res) => {
+  const parsed = z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    accuracy: z.number().nonnegative().optional(),
+    address: z.string().trim().max(300).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "Valid GPS coordinates are required", "VALIDATION_ERROR");
+  const session = await AttendanceSession.findOne({ user: req.auth!.userId, checkOutAt: { $exists: false } }).sort({ checkInAt: -1 });
+  if (!session) return ok(res, { open: false });
+  session.lastKnownLocation = {
+    latitude: parsed.data.latitude,
+    longitude: parsed.data.longitude,
+    accuracy: parsed.data.accuracy,
+    address: parsed.data.address,
+    capturedAt: new Date(),
+  };
+  await session.save();
+  return ok(res, { open: true });
 });
 
 operationsRoutes.get(
@@ -1369,7 +1412,10 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
 operationsRoutes.get("/expenses", requireAuth, async (req, res) => {
   const canViewAll = ["GM Admin", "CEO Super Admin"].includes(req.auth!.role);
   const filter = canViewAll ? {} : { employee: req.auth!.userId };
-  return ok(res, await Expense.find(filter).sort({ createdAt: -1 }).limit(100).populate("employee", "fullName employeeId"));
+  return ok(res, await Expense.find(filter).sort({ createdAt: -1 }).limit(100)
+    .populate("employee", "fullName employeeId role")
+    .populate("approver", "fullName role")
+    .populate("paidBy", "fullName role"));
 });
 
 operationsRoutes.post("/expenses/:id/decision", requireAuth, requireRoles("GM Admin", "CEO Super Admin"), async (req, res) => {
@@ -1395,6 +1441,7 @@ operationsRoutes.post("/expenses/:id/decision", requireAuth, requireRoles("GM Ad
       $set: {
         approvalStatus: parsed.data.decision,
         approver: req.auth!.userId,
+        decidedAt: new Date(),
         decisionReason: parsed.data.reason,
       },
     },

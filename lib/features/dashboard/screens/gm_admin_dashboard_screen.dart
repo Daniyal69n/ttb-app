@@ -13,6 +13,7 @@ import 'leave_governance_screen.dart' show LeaveGovernanceScope;
 import 'leave_management_screen.dart';
 import '../widgets/notification_popup_host.dart';
 import '../widgets/extra_duties_card.dart';
+import '../widgets/open_session_location_keeper.dart';
 
 class GmAdminDashboardScreen extends StatelessWidget {
   const GmAdminDashboardScreen({
@@ -38,7 +39,8 @@ class GmAdminDashboardScreen extends StatelessWidget {
       );
     }
 
-    return NotificationPopupHost(
+    return OpenSessionLocationKeeper(
+      child: NotificationPopupHost(
       child: Scaffold(
       backgroundColor: AppColors.black,
       appBar: AppBar(
@@ -195,6 +197,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
           const _GmBackendNotice(),
         ],
       ),
+    ),
     ),
     );
   }

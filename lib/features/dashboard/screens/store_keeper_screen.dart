@@ -8,6 +8,7 @@ import '../../auth/services/api_auth_service.dart';
 import '../services/api_store_service.dart';
 import '../widgets/notification_popup_host.dart';
 import '../widgets/extra_duties_card.dart';
+import '../widgets/open_session_location_keeper.dart';
 
 class StoreKeeperScreen extends StatefulWidget {
   const StoreKeeperScreen({
@@ -178,7 +179,8 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => NotificationPopupHost(
+  Widget build(BuildContext context) => OpenSessionLocationKeeper(
+    child: NotificationPopupHost(
     child: Scaffold(
     backgroundColor: AppColors.black,
     appBar: AppBar(
@@ -273,6 +275,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
           label: 'Returns',
         ),
       ],
+    ),
     ),
     ),
   );

@@ -109,6 +109,9 @@ function payrollDto(record: Record<string, any>) {
   const employee = record.employee;
   return {
     id: record._id.toString(),
+    userId:
+      employee?._id?.toString() ??
+      (typeof record.employee === "string" ? record.employee : record.employee?.toString()),
     employeeId:
       employee?.employeeId ??
       employee?._id?.toString() ??
@@ -189,11 +192,6 @@ async function calculateEmployeePayroll(
   }).sort({ effectiveDate: -1 }).lean();
   if (!salaryRecord) return;
 
-  const existing = await Payroll.findOne({ employee: employee._id, period })
-    .populate("employee", "fullName employeeId")
-    .lean();
-  if (existing) return;
-
   const [leaveApplications, attendanceDays] = await Promise.all([
     LeaveApplication.find({
       user: employee._id,
@@ -229,6 +227,38 @@ async function calculateEmployeePayroll(
     absences.lwpDays,
     absences.halfDays,
   );
+  const existing = await Payroll.findOne({ employee: employee._id, period });
+  if (existing) {
+    const adjustmentTotal = existing.adjustmentTotal ?? 0;
+    const netPayable = roundCurrency(amounts.netPayable + adjustmentTotal);
+    existing.set({
+      salaryRecord: salaryRecord._id,
+      monthlySalary,
+      ...amounts,
+      netPayable,
+      lwpDays: absences.lwpDays,
+      halfDays: absences.halfDays,
+      lwpDates: absences.lwpDates,
+      halfDayDates: absences.halfDayDates,
+    });
+    await existing.save();
+    await AuditLog.create({
+      user: createdBy,
+      role: "CEO Super Admin",
+      action: "PAYROLL_RECALCULATED",
+      targetRecord: existing._id.toString(),
+      newValue: {
+        employee: employee._id.toString(),
+        period,
+        monthlySalary,
+        lwpDays: absences.lwpDays,
+        halfDays: absences.halfDays,
+        deduction: amounts.deduction,
+        netPayable,
+      },
+    });
+    return;
+  }
   let payroll;
   try {
     payroll = await Payroll.create({

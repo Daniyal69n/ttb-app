@@ -21,10 +21,16 @@ import '../services/location_service.dart';
 import '../services/offline_place_lookup_service.dart';
 import '../widgets/employee_home_tab.dart';
 import '../widgets/notification_popup_host.dart';
+import '../widgets/open_session_location_keeper.dart';
 import 'daily_sheet_screen.dart';
 import 'employee_profile_tab.dart';
+import 'gm_admin_dashboard_screen.dart';
 import 'leave_management_screen.dart';
 import 'my_attendance_screen.dart';
+import 'store_keeper_screen.dart';
+import 'admin_tentative_sheet_screen.dart';
+import '../services/api_tentative_sheet_service.dart';
+import '../services/tentative_sheet_service.dart';
 
 enum _LocationDialogAction {
   retry,
@@ -420,13 +426,38 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
   }
 
   void _selectTab(int index) {
+    if (index == 5) {
+      _openRoleTools();
+      return;
+    }
     setState(() => _selectedTab = index);
+  }
+
+  void _openRoleTools() {
+    final session = widget.session;
+    final Widget screen = switch (session.user.role) {
+      UserRole.gmAdministrator => GmAdminDashboardScreen(
+        session: session,
+        leaveService: widget.leaveManagementService,
+      ),
+      UserRole.storeKeeper => StoreKeeperScreen(session: session),
+      UserRole.administrator => TentativeSheetManagementScreen(
+        session: session,
+        service: widget.dailySheetService is TentativeSheetService
+            ? widget.dailySheetService as TentativeSheetService
+            : const ApiTentativeSheetService(),
+      ),
+      _ => const SizedBox.shrink(),
+    };
+    if (screen is SizedBox) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
   @override
   Widget build(BuildContext context) {
     final location = _location;
-    return NotificationPopupHost(
+    return OpenSessionLocationKeeper(
+      child: NotificationPopupHost(
       child: Scaffold(
       backgroundColor: AppColors.black,
       body: Container(
@@ -504,35 +535,54 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
               onDestinationSelected: _selectTab,
               backgroundColor: AppColors.darkSurface,
               indicatorColor: AppColors.primaryPurple.withValues(alpha: 0.24),
-              destinations: const [
-                NavigationDestination(
+              destinations: [
+                const NavigationDestination(
                   icon: Icon(Icons.home_outlined),
                   selectedIcon: Icon(Icons.home_rounded),
                   label: 'Home',
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.fact_check_outlined),
                   selectedIcon: Icon(Icons.fact_check_rounded),
                   label: 'Attendance',
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.description_outlined),
                   selectedIcon: Icon(Icons.description_rounded),
                   label: 'Daily Sheet',
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.beach_access_outlined),
                   selectedIcon: Icon(Icons.beach_access_rounded),
                   label: 'Leave',
                 ),
-                NavigationDestination(
+                const NavigationDestination(
                   icon: Icon(Icons.person_outline_rounded),
                   selectedIcon: Icon(Icons.person_rounded),
                   label: 'Profile',
                 ),
+                if (widget.session.user.role == UserRole.gmAdministrator)
+                  const NavigationDestination(
+                    icon: Icon(Icons.admin_panel_settings_outlined),
+                    selectedIcon: Icon(Icons.admin_panel_settings),
+                    label: 'GM',
+                  ),
+                if (widget.session.user.role == UserRole.storeKeeper)
+                  const NavigationDestination(
+                    icon: Icon(Icons.inventory_2_outlined),
+                    selectedIcon: Icon(Icons.inventory_2),
+                    label: 'Store',
+                  ),
+                if (widget.session.user.role == UserRole.administrator)
+                  const NavigationDestination(
+                    icon: Icon(Icons.table_chart_outlined),
+                    selectedIcon: Icon(Icons.table_chart),
+                    label: 'Sheets',
+                  ),
               ],
             ),
       ),
+    ),
     );
   }
 }
