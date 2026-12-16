@@ -15,6 +15,7 @@ class AuthUser {
     this.employeeId,
     this.displayName,
     this.profile = const EmployeeProfile(),
+    this.authorities = const {},
   });
 
   final String id;
@@ -23,6 +24,7 @@ class AuthUser {
   final String? employeeId;
   final String? displayName;
   final EmployeeProfile profile;
+  final Set<String> authorities;
 }
 
 class EmployeeProfile {

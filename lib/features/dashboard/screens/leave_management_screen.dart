@@ -45,7 +45,8 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
 
   bool get _canAccessPrivilegedSections =>
       widget.session.user.role == UserRole.gmAdministrator ||
-      widget.session.user.role == UserRole.ceoSuperAdmin;
+      widget.session.user.role == UserRole.ceoSuperAdmin ||
+      widget.session.user.authorities.contains('leaveApproval');
 
   bool get _canManagePolicy =>
       widget.session.user.role == UserRole.ceoSuperAdmin;
@@ -59,7 +60,8 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
     if (widget.initialPolicyTab && _canManagePolicy) {
       _section = _LeaveSection.policy;
     } else if (widget.session.user.role == UserRole.gmAdministrator ||
-        widget.session.user.role == UserRole.ceoSuperAdmin) {
+        widget.session.user.role == UserRole.ceoSuperAdmin ||
+        widget.session.user.authorities.contains('leaveApproval')) {
       _section = _LeaveSection.approvals;
     }
     _overviewStream = _watch();
@@ -633,10 +635,9 @@ class _LeaveLegend extends StatelessWidget {
           children: [
             _LeaveLegendDot(label: 'WS · Present', color: Color(0xFF31C982)),
             _LeaveLegendDot(label: 'LWP', color: Color(0xFFBD83F2)),
-            _LeaveLegendDot(
-              label: 'CL / SL / LWP / EOL',
-              color: Color(0xFFBD83F2),
-            ),
+            _LeaveLegendDot(label: 'CL', color: Color(0xFFF2C14E)),
+            _LeaveLegendDot(label: 'SL', color: Color(0xFFE8943A)),
+            _LeaveLegendDot(label: 'EOL', color: Color(0xFFE56B8A)),
             _LeaveLegendDot(label: 'Half Day / STL', color: Color(0xFF64B5F6)),
             _LeaveLegendDot(label: 'H · Holiday', color: Color(0xFF8A8A92)),
             _LeaveLegendDot(label: 'SB · Standby', color: Color(0xFFFFB454)),
@@ -1737,8 +1738,6 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
   }
 
   DateTime? get _minimumDate {
-    if (_type == LeaveType.extraordinary) return DateTime(2010);
-    if (widget.policy?.allowPastDates == true) return DateTime(2010);
     final today = DateTime.now();
     return DateTime(today.year, today.month, today.day);
   }
@@ -1805,6 +1804,7 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
         initialDate: safeInitial.isAfter(lastDate) ? lastDate : safeInitial,
         firstDate: first,
         lastDate: lastDate,
+        currentDate: DateTime.now(),
         helpText: isStart ? 'SELECT FROM DATE' : 'SELECT TO DATE',
       );
     }
@@ -1891,25 +1891,41 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     });
   }
 
-  bool _hasOverlap(List<LeaveDayBreakdown> breakdown) {
+  String? _leaveConflict() {
+    final waiting = widget.existingApplications.any(
+      (application) => application.status == LeaveStatus.pending,
+    );
+    if (waiting) {
+      return 'You already have a leave waiting for approval. You can apply '
+          'again after it is approved or rejected.';
+    }
+    if (_fromDate == null || _toDate == null) return null;
     final requestedDates = _type == LeaveType.shortTime
         ? {_dateKey(_fromDate!)}
-        : breakdown
-              .where((day) => day.requestedDays > 0)
-              .map((day) => _dateKey(day.date))
-              .toSet();
-    if (requestedDates.isEmpty) return false;
-    return widget.existingApplications.any((application) {
-      if (application.status != LeaveStatus.pending &&
-          application.status != LeaveStatus.approved) {
-        return false;
-      }
-      return requestedDates.any((key) {
-        final date = DateTime.parse(key);
-        return !date.isBefore(_dateOnly(application.fromDate)) &&
-            !date.isAfter(_dateOnly(application.toDate));
-      });
+        : _dates.map(_dateKey).toSet();
+    if (requestedDates.isEmpty) return null;
+    final overlapsApproved = widget.existingApplications.any((application) {
+      if (application.status != LeaveStatus.approved) return false;
+      return requestedDates.any(_coveredDates(application).contains);
     });
+    if (!overlapsApproved) return null;
+    return 'These dates already have an approved leave. You cannot apply for '
+        'another leave, including a half day or a different leave type, on '
+        'the same day.';
+  }
+
+  Set<String> _coveredDates(LeaveApplication application) {
+    final dates = <String>{};
+    var cursor = _dateOnly(application.fromDate);
+    final end = _dateOnly(application.toDate);
+    while (!cursor.isAfter(end)) {
+      dates.add(_dateKey(cursor));
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    for (final day in application.dayBreakdown) {
+      dates.add(_dateKey(day.date));
+    }
+    return dates;
   }
 
   String? _validate() {
@@ -1967,9 +1983,8 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
         _totalDays > _balance!.availableDays) {
       return 'Requested days exceed the available ${_type.label.toLowerCase()} balance.';
     }
-    if (_hasOverlap(_breakdown)) {
-      return 'These dates overlap an existing pending or approved application.';
-    }
+    final conflict = _leaveConflict();
+    if (conflict != null) return conflict;
     return null;
   }
 
@@ -2354,6 +2369,10 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                         ),
                       ],
                     ],
+                    if (_leaveConflict() != null) ...[
+                      const SizedBox(height: 12),
+                      _FormError(message: _leaveConflict()!),
+                    ],
                     const SizedBox(height: 15),
                     TextField(
                       controller: _reasonController,
@@ -2372,7 +2391,9 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: _isSubmitting ? null : _submit,
+                        onPressed: _isSubmitting || _leaveConflict() != null
+                            ? null
+                            : _submit,
                         style: FilledButton.styleFrom(
                           backgroundColor: AppColors.primaryPurple,
                           padding: const EdgeInsets.symmetric(vertical: 14),

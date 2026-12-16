@@ -12,6 +12,7 @@ import 'late_check_in_approvals_screen.dart';
 import 'leave_governance_screen.dart' show LeaveGovernanceScope;
 import 'leave_management_screen.dart';
 import '../widgets/notification_popup_host.dart';
+import '../widgets/extra_duties_card.dart';
 
 class GmAdminDashboardScreen extends StatelessWidget {
   const GmAdminDashboardScreen({
@@ -75,6 +76,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
             style: TextStyle(color: AppColors.white.withValues(alpha: 0.62)),
           ),
           const SizedBox(height: 20),
+          ExtraDutiesCard(session: session),
           _GmFeatureCard(
             icon: Icons.inventory_2_outlined,
             title: 'Store Management',
@@ -135,6 +137,13 @@ class GmAdminDashboardScreen extends StatelessWidget {
                 builder: (_) => LateCheckInApprovalsScreen(session: session),
               ),
             ),
+          ),
+          const SizedBox(height: 12),
+          _GmFeatureCard(
+            icon: Icons.calendar_month_outlined,
+            title: 'Monthly Attendance Sheet',
+            subtitle: 'Download everyone, admins only, or selected people',
+            onTap: () => downloadAttendanceSheet(context),
           ),
           const SizedBox(height: 12),
           _GmFeatureCard(

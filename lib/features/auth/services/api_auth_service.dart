@@ -38,6 +38,12 @@ class ApiAuthService implements AuthService {
       email: data['email'] as String,
       displayName: (data['fullName'] ?? data['name']) as String?,
       role: _role(data['role'] as String),
+      authorities: {
+        for (final item in data['grantedAuthorities'] is List
+            ? data['grantedAuthorities'] as List
+            : const [])
+          if (item is String) item,
+      },
       profile: EmployeeProfile(
         phoneNumber: data['phone'] as String?,
         department: profile['department'] as String?,

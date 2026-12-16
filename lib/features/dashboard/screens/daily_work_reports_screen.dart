@@ -739,13 +739,14 @@ class _DailyReportEditorState extends State<_DailyReportEditor> {
   }
 
   Future<void> _pickDate() async {
-    final current = DateTime.tryParse(_date.text) ?? DateTime.now();
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final picked = await showDatePicker(
       context: context,
-      initialDate: current.isAfter(now) ? now : current,
+      initialDate: today,
       firstDate: DateTime(2000),
-      lastDate: now,
+      lastDate: today,
+      currentDate: today,
     );
     if (picked != null) _date.text = _formatDate(picked);
   }

@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
@@ -19,6 +23,8 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
   final _cnic = TextEditingController();
   final _password = TextEditingController();
   String _role = 'GM Admin';
+  Uint8List? _photoBytes;
+  String? _photoName;
   bool _saving = false;
   String? _message;
   bool _success = false;
@@ -35,6 +41,13 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
 
   Future<void> _create() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_photoBytes == null || _photoName == null) {
+      setState(() {
+        _success = false;
+        _message = 'A profile photo is required.';
+      });
+      return;
+    }
     setState(() {
       _saving = true;
       _message = null;
@@ -53,6 +66,13 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
           'cnic': _cnic.text.replaceAll(RegExp(r'\D'), ''),
           'password': _password.text,
           'role': _role,
+          'photo': {
+            'fileName': _photoName,
+            'contentType': _photoName!.toLowerCase().endsWith('.png')
+                ? 'image/png'
+                : 'image/jpeg',
+            'dataBase64': base64Encode(_photoBytes!),
+          },
         },
         authenticated: true,
       );
@@ -65,6 +85,8 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
         _phone.clear();
         _cnic.clear();
         _password.clear();
+        _photoBytes = null;
+        _photoName = null;
       });
     } on ApiException catch (error) {
       if (mounted) {
@@ -90,7 +112,7 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
         padding: const EdgeInsets.all(20),
         children: [
           const Text(
-            'Create GM Admin, Tentative Sheet Admin, or Store Keeper accounts. CEO accounts are created only during initial setup.',
+            'Create GM Admin, Tentative Sheet Admin, or Store Keeper accounts. A profile photo is required for every person.',
             style: TextStyle(color: AppColors.white),
           ),
           const SizedBox(height: 18),
@@ -114,6 +136,36 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
                 _field(_phone, 'Pakistani mobile number', keyboardType: TextInputType.phone, validator: (value) => value != null && RegExp(r'^(03\d{9}|\+?923\d{9})$').hasMatch(value.replaceAll(RegExp(r'[\s()-]'), '')) ? null : 'Enter a valid mobile number.'),
                 _field(_cnic, 'CNIC', keyboardType: TextInputType.number, validator: (value) => value != null && value.replaceAll(RegExp(r'\D'), '').length == 13 ? null : 'Enter 13 CNIC digits.'),
                 _field(_password, 'Temporary password (12+ characters)', obscure: true, validator: (value) => (value?.length ?? 0) >= 12 ? null : 'Use at least 12 characters.'),
+                const SizedBox(height: 4),
+                FormField<Uint8List>(
+                  validator: (_) => _photoBytes == null ? 'A profile photo is required.' : null,
+                  builder: (state) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_photoBytes != null)
+                        Align(
+                          child: CircleAvatar(
+                            radius: 36,
+                            backgroundImage: MemoryImage(_photoBytes!),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _saving ? null : _pickPhoto,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        label: Text(_photoName ?? 'Add profile photo (required)'),
+                      ),
+                      if (state.hasError)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6, left: 12),
+                          child: Text(
+                            state.errorText!,
+                            style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -135,6 +187,20 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
       ),
     ),
   );
+
+  Future<void> _pickPhoto() async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 70,
+    );
+    if (!mounted || image == null) return;
+    final bytes = await image.readAsBytes();
+    setState(() {
+      _photoBytes = bytes;
+      _photoName = image.name;
+      _message = null;
+    });
+  }
 
   Widget _field(
     TextEditingController controller,

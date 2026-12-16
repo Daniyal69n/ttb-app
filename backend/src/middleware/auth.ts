@@ -24,7 +24,12 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     }
     const device = await RegisteredDevice.findOne({ _id: payload.deviceId, user: payload.sub, status: "Active" }).lean();
     if (!device) return fail(res, 403, "Active approved device required", "DEVICE_INACTIVE");
-    req.auth = { userId: user._id, role: user.role, deviceId: device._id };
+    req.auth = {
+      userId: user._id,
+      role: user.role,
+      deviceId: device._id,
+      authorities: Array.isArray(user.grantedAuthorities) ? user.grantedAuthorities : [],
+    };
     next();
   } catch {
     return fail(res, 401, "Invalid or expired access token", "UNAUTHORIZED");
@@ -35,5 +40,15 @@ export function requireRoles(...roles: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.auth || !roles.includes(req.auth.role)) return fail(res, 403, "Insufficient permissions", "FORBIDDEN");
     next();
+  };
+}
+
+export const dutyNames = ["store", "tentativeSheet", "leaveApproval", "hsse"] as const;
+
+export function allowRoleOrDuty(roles: string[], duty: (typeof dutyNames)[number]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) return fail(res, 403, "Insufficient permissions", "FORBIDDEN");
+    if (roles.includes(req.auth.role) || req.auth.authorities.includes(duty)) return next();
+    return fail(res, 403, "Insufficient permissions", "FORBIDDEN");
   };
 }

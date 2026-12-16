@@ -392,11 +392,51 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                               _passwordFocusNode.requestFocus(),
                                         ),
                                         const SizedBox(height: 15),
-                                        OutlinedButton.icon(
-                                          onPressed: _isLoading ? null : _pickPhoto,
-                                          icon: const Icon(Icons.photo_camera_outlined),
-                                          label: Text(
-                                            _photoName ?? 'Add profile photo (required)',
+                                        FormField<Uint8List>(
+                                          validator: (_) => _photoBytes == null
+                                              ? 'A profile photo is required.'
+                                              : null,
+                                          builder: (state) => Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              if (_photoBytes != null)
+                                                Align(
+                                                  child: CircleAvatar(
+                                                    radius: 42,
+                                                    backgroundImage: MemoryImage(
+                                                      _photoBytes!,
+                                                    ),
+                                                  ),
+                                                ),
+                                              const SizedBox(height: 10),
+                                              OutlinedButton.icon(
+                                                onPressed: _isLoading
+                                                    ? null
+                                                    : _pickPhoto,
+                                                icon: const Icon(
+                                                  Icons.photo_camera_outlined,
+                                                ),
+                                                label: Text(
+                                                  _photoName ??
+                                                      'Add profile photo (required)',
+                                                ),
+                                              ),
+                                              if (state.hasError)
+                                                Padding(
+                                                  padding: const EdgeInsets.only(
+                                                    top: 6,
+                                                    left: 12,
+                                                  ),
+                                                  child: Text(
+                                                    state.errorText!,
+                                                    style: const TextStyle(
+                                                      color: Color(0xFFFF8A80),
+                                                      fontSize: 12,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         ),
                                         const SizedBox(height: 15),

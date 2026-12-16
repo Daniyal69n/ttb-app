@@ -10,6 +10,7 @@ import 'attendance_oversight_screen.dart';
 import 'late_check_in_approvals_screen.dart';
 import 'admin_tentative_sheet_screen.dart';
 import 'ceo_account_management_screen.dart';
+import 'duty_grants_screen.dart';
 import 'leave_management_screen.dart';
 import '../services/api_leave_management_service.dart';
 import '../widgets/notification_popup_host.dart';
@@ -87,6 +88,18 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           _CeoModuleCard(
+            icon: Icons.admin_panel_settings_outlined,
+            title: 'Extra Duties',
+            subtitle: 'Give store, sheet, leave, or HSSE duty to anyone',
+            detail:
+                'The person keeps their role. Use this when a GM, sheet admin, or store keeper is absent.',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => DutyGrantsScreen(session: session),
+              ),
+            ),
+          ),
+          _CeoModuleCard(
             icon: Icons.how_to_reg_outlined,
             title: 'Employee Registrations',
             subtitle: 'Review pending requests and registration history',
@@ -131,6 +144,13 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
                 builder: (_) => LateCheckInApprovalsScreen(session: session),
               ),
             ),
+          ),
+          _CeoModuleCard(
+            icon: Icons.calendar_month_outlined,
+            title: 'Monthly Attendance Sheet',
+            subtitle: 'Excel grid for one month, with the attendance legend colors',
+            detail: 'Download everyone, admins only, or the people you select.',
+            onTap: () => downloadAttendanceSheet(context),
           ),
           _CeoModuleCard(
             icon: Icons.table_view_outlined,

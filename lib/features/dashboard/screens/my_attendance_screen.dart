@@ -226,11 +226,13 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
 
   Future<void> _selectMonth() async {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final selected = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
+      initialDate: today,
       firstDate: DateTime(2010),
       lastDate: DateTime(now.year + 1, 12, 31),
+      currentDate: today,
       helpText: 'SELECT ATTENDANCE MONTH',
     );
     if (!mounted || selected == null) return;
@@ -1364,10 +1366,9 @@ class _AttendanceTimeline extends StatelessWidget {
             children: [
               _LegendDot(label: 'WS · Present', color: Color(0xFF31C982)),
               _LegendDot(label: 'LWP', color: Color(0xFFBD83F2)),
-              _LegendDot(
-                label: 'CL / SL / LWP / EOL',
-                color: Color(0xFFBD83F2),
-              ),
+              _LegendDot(label: 'CL', color: Color(0xFFF2C14E)),
+              _LegendDot(label: 'SL', color: Color(0xFFE8943A)),
+              _LegendDot(label: 'EOL', color: Color(0xFFE56B8A)),
               _LegendDot(label: 'Half Day / STL', color: Color(0xFF64B5F6)),
               _LegendDot(label: 'H · Holiday', color: Color(0xFF8A8A92)),
               _LegendDot(label: 'SB · Standby', color: Color(0xFFFFB454)),
@@ -3437,10 +3438,10 @@ Color? _statusColor(
   if (code != null) {
     return switch (code) {
       CompanyAttendanceCode.ws => const Color(0xFF31C982),
-      CompanyAttendanceCode.lwp ||
-      CompanyAttendanceCode.cl ||
-      CompanyAttendanceCode.sl ||
-      CompanyAttendanceCode.eol => const Color(0xFFBD83F2),
+      CompanyAttendanceCode.lwp => const Color(0xFFBD83F2),
+      CompanyAttendanceCode.cl => const Color(0xFFF2C14E),
+      CompanyAttendanceCode.sl => const Color(0xFFE8943A),
+      CompanyAttendanceCode.eol => const Color(0xFFE56B8A),
       CompanyAttendanceCode.h => const Color(0xFF8A8A92),
       CompanyAttendanceCode.sb => const Color(0xFFFFB454),
       CompanyAttendanceCode.stl => const Color(0xFF64B5F6),

@@ -8,6 +8,7 @@ import '../models/offline_place.dart';
 import '../services/employee_dashboard_data_service.dart';
 import 'dashboard_analytics_charts.dart';
 import 'notification_popup_host.dart';
+import 'extra_duties_card.dart';
 
 class EmployeeHomeTab extends StatefulWidget {
   const EmployeeHomeTab({
@@ -84,6 +85,8 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildWelcomeHeader(context),
+                  const SizedBox(height: 18),
+                  ExtraDutiesCard(session: widget.session),
                   if (snapshot.hasError) ...[
                     const SizedBox(height: 16),
                     _DataErrorCard(error: snapshot.error),

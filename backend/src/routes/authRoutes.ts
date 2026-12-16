@@ -31,6 +31,12 @@ const registrationLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, stan
 const bootstrapLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, standardHeaders: true, legacyHeaders: false });
 const webAuthnLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
 
+const photoSchema = z.object({
+  fileName: z.string().trim().min(1).max(180),
+  contentType: z.enum(["image/jpeg", "image/png"]),
+  dataBase64: z.string().min(16).max(12_000_000),
+});
+
 const registrationSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
   email: z.string().email().toLowerCase(),
@@ -38,11 +44,7 @@ const registrationSchema = z.object({
   cnic: z.string().regex(/^\d{5}-?\d{7}-?\d$/),
   password: z.string().min(8).max(128),
   confirmPassword: z.string(),
-  photo: z.object({
-    fileName: z.string().trim().min(1).max(180),
-    contentType: z.enum(["image/jpeg", "image/png"]),
-    dataBase64: z.string().min(16).max(12_000_000),
-  }),
+  photo: photoSchema,
 }).strict().refine((value) => value.password === value.confirmPassword, { message: "Passwords do not match", path: ["confirmPassword"] });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -90,6 +92,22 @@ class WebAuthnFlowError extends Error {
   }
 }
 
+async function storeProfilePhoto(photo: z.infer<typeof photoSchema>) {
+  if (!env.cloudinary.cloudName || !env.cloudinary.apiKey || !env.cloudinary.apiSecret) return null;
+  const uploaded = await new Promise<any>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: "ttb-profiles", resource_type: "image" },
+      (error, result) => error ? reject(error) : resolve(result),
+    );
+    stream.end(Buffer.from(photo.dataBase64, "base64"));
+  });
+  return {
+    publicId: uploaded.public_id as string,
+    secureUrl: uploaded.secure_url as string,
+    uploadedAt: new Date(),
+  };
+}
+
 authRoutes.post("/bootstrap/ceo", bootstrapLimiter, async (req, res) => {
   const parsed = z.object({
     setupKey: z.string(),
@@ -135,16 +153,8 @@ authRoutes.post("/register", registrationLimiter, async (req, res) => {
     }
     return fail(res, 409, "An account with this CNIC already exists", "CNIC_CONFLICT");
   }
-  if (!env.cloudinary.cloudName || !env.cloudinary.apiKey || !env.cloudinary.apiSecret) {
-    return fail(res, 503, "Profile photo storage is not configured", "SERVICE_UNAVAILABLE");
-  }
-  const uploaded = await new Promise<any>((resolve, reject) => {
-    const stream = cloudinary.uploader.upload_stream(
-      { folder: "ttb-profiles", resource_type: "image" },
-      (error, result) => error ? reject(error) : resolve(result),
-    );
-    stream.end(Buffer.from(photo.dataBase64, "base64"));
-  });
+  const photoRecord = await storeProfilePhoto(photo);
+  if (!photoRecord) return fail(res, 503, "Profile photo storage is not configured", "SERVICE_UNAVAILABLE");
   const passwordHash = await hashPassword(password);
   let user;
   try {
@@ -154,7 +164,7 @@ authRoutes.post("/register", registrationLimiter, async (req, res) => {
       passwordHash,
       role: "Employee",
       status: "Pending",
-      profile: { photo: { publicId: uploaded.public_id, secureUrl: uploaded.secure_url, uploadedAt: new Date() } },
+      profile: { photo: photoRecord },
     });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
@@ -462,6 +472,7 @@ authRoutes.post("/webauthn/register/verify", webAuthnLimiter, async (req, res) =
       phone: user.phone,
       role: user.role,
       status: user.status,
+      grantedAuthorities: user.grantedAuthorities || [],
       profile: user.profile,
     },
   });
@@ -610,6 +621,7 @@ authRoutes.post("/webauthn/login/verify", webAuthnLimiter, async (req, res) => {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      grantedAuthorities: user.grantedAuthorities || [],
       profile: user.profile,
     },
   });
@@ -660,6 +672,7 @@ authRoutes.post("/dev-login", loginLimiter, async (req, res) => {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      grantedAuthorities: user.grantedAuthorities || [],
       profile: user.profile,
     },
   });
@@ -819,6 +832,7 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      grantedAuthorities: user.grantedAuthorities || [],
       profile: user.profile,
     },
   });
@@ -852,13 +866,22 @@ authRoutes.post("/users/admins", requireAuth, requireRoles("CEO Super Admin"), a
     cnic: z.string().regex(/^\d{5}-?\d{7}-?\d$/),
     password: z.string().min(12).max(128),
     role: z.enum(["GM Admin", "Tentative Sheet Admin", "Store Keeper"]),
+    photo: photoSchema,
   }).safeParse(req.body);
-  if (!parsed.success) return fail(res, 400, parsed.error.issues[0].message, "VALIDATION_ERROR");
+  if (!parsed.success) return fail(res, 400, parsed.error.issues[0]?.message || "A profile photo is required", "VALIDATION_ERROR");
   if (await User.exists({ $or: [{ email: parsed.data.email }, { phone: parsed.data.phone }, { cnic: parsed.data.cnic }] })) {
     return fail(res, 409, "Email, phone or CNIC already exists", "CONFLICT");
   }
-  const { password, ...fields } = parsed.data;
-  const user = await User.create({ ...fields, employeeId: await nextEmployeeCode(), passwordHash: await hashPassword(password), status: "Approved" });
+  const photoRecord = await storeProfilePhoto(parsed.data.photo);
+  if (!photoRecord) return fail(res, 503, "Profile photo storage is not configured", "SERVICE_UNAVAILABLE");
+  const { password, photo: _photo, ...fields } = parsed.data;
+  const user = await User.create({
+    ...fields,
+    employeeId: await nextEmployeeCode(),
+    passwordHash: await hashPassword(password),
+    status: "Approved",
+    profile: { photo: photoRecord },
+  });
   await AccountApproval.create({
     user: user._id,
     requestedRole: user.role,
@@ -918,6 +941,53 @@ authRoutes.get("/users", requireAuth, requireRoles("CEO Super Admin"), async (re
     User.countDocuments(filter),
   ]);
   return ok(res, { items, pagination: { page, limit, total } });
+});
+
+authRoutes.get("/duty-grants", requireAuth, requireRoles("CEO Super Admin"), async (_req, res) => {
+  const people = await User.find({ status: "Approved" })
+    .select("fullName employeeId role grantedAuthorities")
+    .sort({ fullName: 1 })
+    .lean();
+  return ok(res, people.map((person) => ({
+    id: person._id,
+    fullName: person.fullName,
+    employeeId: person.employeeId || "",
+    role: person.role,
+    authorities: person.grantedAuthorities || [],
+  })));
+});
+
+authRoutes.patch("/users/:id/authorities", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid account ID", "VALIDATION_ERROR");
+  const parsed = z.object({
+    authorities: z.array(z.enum(["store", "tentativeSheet", "leaveApproval", "hsse"])).max(4),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "Choose store, tentative sheet, leave approval, or HSSE", "VALIDATION_ERROR");
+  const authorities = [...new Set(parsed.data.authorities)];
+  const target = await User.findById(req.params.id).select("fullName grantedAuthorities status");
+  if (!target || target.status !== "Approved") return fail(res, 404, "Approved account not found", "NOT_FOUND");
+  const previous = [...(target.grantedAuthorities || [])];
+  target.grantedAuthorities = authorities;
+  await target.save();
+  await AuditLog.create({
+    user: req.auth!.userId,
+    role: req.auth!.role,
+    action: "DUTY_AUTHORITY_UPDATED",
+    targetRecord: target._id.toString(),
+    previousValue: { authorities: previous },
+    newValue: { authorities },
+    reason: "CEO updated extra duties",
+    device: req.auth!.deviceId,
+  });
+  await Notification.create({
+    recipient: target._id,
+    type: "DUTY_AUTHORITY_UPDATED",
+    title: "Extra duties updated",
+    message: authorities.length
+      ? `The CEO gave you extra duties: ${authorities.join(", ")}.`
+      : "The CEO removed your extra duties.",
+  });
+  return ok(res, { id: target._id, authorities });
 });
 
 authRoutes.delete("/users/:id", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
@@ -1096,7 +1166,7 @@ authRoutes.post("/logout", requireAuth, async (req, res) => {
 
 authRoutes.get("/me", requireAuth, async (req, res) => {
   const user = await User.findById(req.auth!.userId)
-    .select("employeeId fullName email phone role profile status")
+    .select("employeeId fullName email phone role profile status grantedAuthorities")
     .lean();
   return ok(res, user);
 });

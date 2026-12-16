@@ -10,6 +10,7 @@ import '../services/tentative_sheet_pdf_generator.dart';
 import '../widgets/zoomable_pdf_page.dart';
 import '../services/tentative_sheet_service.dart';
 import '../widgets/notification_popup_host.dart';
+import '../widgets/extra_duties_card.dart';
 
 class AdminDashboardScreen extends StatelessWidget {
   const AdminDashboardScreen({
@@ -68,6 +69,7 @@ class AdminDashboardScreen extends StatelessWidget {
             style: TextStyle(color: AppColors.white.withValues(alpha: 0.62)),
           ),
           const SizedBox(height: 20),
+          ExtraDutiesCard(session: session),
           Card(
             color: AppColors.darkSurface,
             child: ListTile(
@@ -199,7 +201,8 @@ class TentativeSheetManagementScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (session.user.role != UserRole.administrator &&
-        session.user.role != UserRole.ceoSuperAdmin) {
+        session.user.role != UserRole.ceoSuperAdmin &&
+        !session.user.authorities.contains('tentativeSheet')) {
       return const Scaffold(
         body: Center(child: Text('Tentative Sheet Admin access is required.')),
       );
@@ -634,11 +637,14 @@ class _TentativeSheetEditorScreenState
   }
 
   Future<void> _selectDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final picked = await showDatePicker(
       context: context,
-      initialDate: _date,
+      initialDate: today,
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
+      currentDate: today,
     );
     if (picked != null && mounted) {
       setState(() {

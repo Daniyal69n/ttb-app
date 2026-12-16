@@ -337,11 +337,14 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
                   onPressed: saving
                       ? null
                       : () async {
+                          final now = DateTime.now();
+                          final today = DateTime(now.year, now.month, now.day);
                           final selected = await showDatePicker(
                             context: context,
-                            initialDate: effectiveDate,
+                            initialDate: today,
                             firstDate: DateTime(2000),
                             lastDate: DateTime(2100),
+                            currentDate: today,
                           );
                           if (selected != null) {
                             setDialogState(() => effectiveDate = selected);
@@ -964,11 +967,14 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
                     onPressed: _authorizingHalfDay
                         ? null
                         : () async {
+                            final now = DateTime.now();
+                            final today = DateTime(now.year, now.month, now.day);
                             final selected = await showDatePicker(
                               context: context,
-                              initialDate: _halfDayDate,
+                              initialDate: today,
                               firstDate: DateTime(2000),
-                              lastDate: DateTime.now(),
+                              lastDate: today,
+                              currentDate: today,
                             );
                             if (selected != null) {
                               setState(() => _halfDayDate = selected);

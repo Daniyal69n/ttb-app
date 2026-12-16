@@ -29,6 +29,11 @@ const userSchema = new Schema({
   refreshTokenHash: { type: String, select: false },
   lastLoginAt: Date,
   fcmTokens: { type: [String], default: [] },
+  grantedAuthorities: {
+    type: [String],
+    enum: ["store", "tentativeSheet", "leaveApproval", "hsse"],
+    default: [],
+  },
 }, { timestamps: true });
 export const User = mongoose.models.User || mongoose.model("User", userSchema);
 

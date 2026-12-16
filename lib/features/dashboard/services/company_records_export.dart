@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 
+import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
 import 'local_file_bytes.dart';
 
@@ -52,5 +53,261 @@ Future<void> downloadCompanyRecords(BuildContext context) async {
         SnackBar(content: Text(error.message)),
       );
     }
+  }
+}
+
+Future<void> downloadAttendanceSheet(BuildContext context) async {
+  final choice = await showModalBottomSheet<_AttendanceChoice>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.darkSurface,
+    builder: (context) => const _AttendanceSheetPicker(),
+  );
+  if (choice == null || !context.mounted) return;
+  try {
+    final ids = choice.ids.join(',');
+    final bytes = await ApiClient.instance.getBytes(
+      '/exports/attendance-sheet?year=${choice.year}&month=${choice.month}'
+      '&scope=${choice.scope}${ids.isEmpty ? '' : '&ids=$ids'}',
+    );
+    final name =
+        'monthly-attendance-${choice.year}-${choice.month.toString().padLeft(2, '0')}.xlsx';
+    final saved = await FilePicker.saveFile(
+      dialogTitle: 'Save monthly attendance',
+      fileName: name,
+      mimeType: _xlsxType,
+      bytes: Uint8List.fromList(bytes),
+    );
+    if (saved == null || !context.mounted) return;
+    final path = saved.isScheme('file')
+        ? saved.toFilePath()
+        : kIsWeb
+        ? null
+        : await copyBytesForOpening(name, bytes);
+    if (path == null || !context.mounted) return;
+    final opened = await OpenFilex.open(path, type: _xlsxType);
+    if (!context.mounted) return;
+    if (opened.type != ResultType.done) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved as $name. Open it with Excel or Sheets.')),
+      );
+    }
+  } on ApiException catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
+      );
+    }
+  }
+}
+
+class _AttendanceChoice {
+  const _AttendanceChoice({
+    required this.year,
+    required this.month,
+    required this.scope,
+    required this.ids,
+  });
+
+  final int year;
+  final int month;
+  final String scope;
+  final List<String> ids;
+}
+
+class _AttendancePerson {
+  const _AttendancePerson({
+    required this.id,
+    required this.name,
+    required this.role,
+  });
+
+  final String id;
+  final String name;
+  final String role;
+}
+
+class _AttendanceSheetPicker extends StatefulWidget {
+  const _AttendanceSheetPicker();
+
+  @override
+  State<_AttendanceSheetPicker> createState() => _AttendanceSheetPickerState();
+}
+
+class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
+  late int _year = DateTime.now().year;
+  late int _month = DateTime.now().month;
+  String _scope = 'all';
+  List<_AttendancePerson> _people = const [];
+  final Set<String> _selected = {};
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final response = await ApiClient.instance.get('/exports/attendance-people');
+      final data = response['data'];
+      if (data is! List) throw const ApiException('The people list was invalid.');
+      final people = data.map((item) {
+        final row = Map<String, dynamic>.from(item as Map);
+        final id = row['employeeId'];
+        final name = row['fullName'] as String? ?? 'Employee';
+        return _AttendancePerson(
+          id: '${row['id']}',
+          name: id is String && id.isNotEmpty ? '$name ($id)' : name,
+          role: row['role'] as String? ?? '',
+        );
+      }).toList();
+      if (mounted) setState(() => _people = people);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _download() {
+    if (_scope == 'selected' && _selected.isEmpty) {
+      setState(() => _error = 'Select at least one person.');
+      return;
+    }
+    Navigator.pop(
+      context,
+      _AttendanceChoice(
+        year: _year,
+        month: _month,
+        scope: _scope,
+        ids: _scope == 'selected' ? _selected.toList() : const [],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const months = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December',
+    ];
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.86,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+                child: Text(
+                  'Monthly attendance sheet',
+                  style: TextStyle(color: AppColors.white, fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Colors match the attendance legend: WS, LWP, CL, SL, H, SB, STL, EOL.',
+                  style: TextStyle(color: AppColors.white, fontSize: 12),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButton<int>(
+                        value: _month,
+                        isExpanded: true,
+                        items: [
+                          for (var month = 1; month <= 12; month++)
+                            DropdownMenuItem(value: month, child: Text(months[month - 1])),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) setState(() => _month = value);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    DropdownButton<int>(
+                      value: _year,
+                      items: [
+                        for (var year = DateTime.now().year - 2; year <= DateTime.now().year + 1; year++)
+                          DropdownMenuItem(value: year, child: Text('$year')),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) setState(() => _year = value);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'all', label: Text('All')),
+                    ButtonSegment(value: 'admins', label: Text('Admins')),
+                    ButtonSegment(value: 'selected', label: Text('Selected')),
+                  ],
+                  selected: {_scope},
+                  onSelectionChanged: (value) => setState(() => _scope = value.first),
+                ),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(_error!, style: const TextStyle(color: Color(0xFFFF8D8D))),
+                ),
+              Expanded(
+                child: _scope != 'selected'
+                    ? Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          _scope == 'admins'
+                              ? 'Downloads GM, Tentative Sheet Admin, Store Keeper, and CEO rows only.'
+                              : 'Downloads every approved employee and admin.',
+                          style: const TextStyle(color: AppColors.white),
+                        ),
+                      )
+                    : _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : ListView(
+                        children: [
+                          for (final person in _people)
+                            CheckboxListTile(
+                              value: _selected.contains(person.id),
+                              onChanged: (checked) {
+                                setState(() {
+                                  if (checked == true) {
+                                    _selected.add(person.id);
+                                  } else {
+                                    _selected.remove(person.id);
+                                  }
+                                });
+                              },
+                              title: Text(person.name, style: const TextStyle(color: AppColors.white)),
+                              subtitle: Text(person.role),
+                            ),
+                        ],
+                      ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: FilledButton(
+                  onPressed: _download,
+                  child: const Text('Download Excel'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

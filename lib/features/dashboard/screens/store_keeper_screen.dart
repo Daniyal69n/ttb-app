@@ -7,6 +7,7 @@ import '../../auth/models/auth_session.dart';
 import '../../auth/services/api_auth_service.dart';
 import '../services/api_store_service.dart';
 import '../widgets/notification_popup_host.dart';
+import '../widgets/extra_duties_card.dart';
 
 class StoreKeeperScreen extends StatefulWidget {
   const StoreKeeperScreen({
@@ -222,6 +223,13 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
     ),
     body: Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: ExtraDutiesCard(
+            session: widget.session,
+            exclude: const {'store'},
+          ),
+        ),
         if (_error != null) _ErrorBanner(message: _error!, onRetry: _load),
         if (_isLoading && _items.isEmpty && _issues.isEmpty)
           const Expanded(child: Center(child: CircularProgressIndicator()))

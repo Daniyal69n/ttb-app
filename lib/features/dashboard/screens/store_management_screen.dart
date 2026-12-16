@@ -1044,11 +1044,14 @@ class _StockInPageState extends State<_StockInPage> {
               subtitle: Text(_dateLabel(_date)),
               trailing: const Icon(Icons.edit_calendar_outlined),
               onTap: () async {
+                final now = DateTime.now();
+                final today = DateTime(now.year, now.month, now.day);
                 final selected = await showDatePicker(
                   context: context,
-                  initialDate: _date,
+                  initialDate: today,
                   firstDate: DateTime(2020),
-                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                  lastDate: today.add(const Duration(days: 365)),
+                  currentDate: today,
                 );
                 if (selected != null) setState(() => _date = selected);
               },
@@ -1208,11 +1211,14 @@ class _IssuePageState extends State<_IssuePage> {
               title: const Text('Issue Date'),
               subtitle: Text(_dateLabel(_issueDate)),
               onTap: () async {
+                final now = DateTime.now();
+                final today = DateTime(now.year, now.month, now.day);
                 final selected = await showDatePicker(
                   context: context,
-                  initialDate: _issueDate,
+                  initialDate: today,
                   firstDate: DateTime(2020),
-                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                  lastDate: today.add(const Duration(days: 365)),
+                  currentDate: today,
                 );
                 if (selected != null) setState(() => _issueDate = selected);
               },
@@ -1236,11 +1242,14 @@ class _IssuePageState extends State<_IssuePage> {
                       onPressed: () => setState(() => _expectedReturn = null),
                     ),
               onTap: () async {
+                final now = DateTime.now();
+                final today = DateTime(now.year, now.month, now.day);
                 final selected = await showDatePicker(
                   context: context,
-                  initialDate: _expectedReturn ?? DateTime.now(),
-                  firstDate: DateTime.now(),
-                  lastDate: DateTime.now().add(const Duration(days: 730)),
+                  initialDate: today,
+                  firstDate: today,
+                  lastDate: today.add(const Duration(days: 730)),
+                  currentDate: today,
                 );
                 if (selected != null) {
                   setState(() => _expectedReturn = selected);
@@ -2705,11 +2714,14 @@ Widget _dateFilterRow(
     children: [
       OutlinedButton.icon(
         onPressed: () async {
+          final now = DateTime.now();
+          final today = DateTime(now.year, now.month, now.day);
           final date = await showDatePicker(
             context: context,
-            initialDate: from ?? DateTime.now(),
+            initialDate: today,
             firstDate: DateTime(2010),
-            lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+            lastDate: today.add(const Duration(days: 365 * 5)),
+            currentDate: today,
             helpText: 'FILTER FROM DATE',
           );
           if (date != null) onFrom(date);
@@ -2719,11 +2731,14 @@ Widget _dateFilterRow(
       ),
       OutlinedButton.icon(
         onPressed: () async {
+          final now = DateTime.now();
+          final today = DateTime(now.year, now.month, now.day);
           final date = await showDatePicker(
             context: context,
-            initialDate: to ?? DateTime.now(),
+            initialDate: today,
             firstDate: DateTime(2010),
-            lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+            lastDate: today.add(const Duration(days: 365 * 5)),
+            currentDate: today,
             helpText: 'FILTER TO DATE',
           );
           if (date != null) onTo(date);

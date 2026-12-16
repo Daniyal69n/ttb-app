@@ -358,13 +358,14 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
 
   Future<void> _selectDateOfBirth() async {
     final now = DateTime.now();
-    final initialDate =
-        _dateOfBirth ?? DateTime(now.year - 25, now.month, now.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final initialDate = _dateOfBirth ?? today;
     final selected = await showDatePicker(
       context: context,
-      initialDate: initialDate,
+      initialDate: initialDate.isAfter(today) ? today : initialDate,
       firstDate: DateTime(1900),
-      lastDate: now,
+      lastDate: today,
+      currentDate: today,
       helpText: 'SELECT DATE OF BIRTH',
     );
     if (selected != null && mounted) {

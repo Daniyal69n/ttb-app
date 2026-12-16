@@ -5,7 +5,7 @@ import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { z } from "zod";
 import { cloudinarySdkConfig, env } from "../config/env.js";
-import { requireAuth, requireRoles } from "../middleware/auth.js";
+import { requireAuth, requireRoles, allowRoleOrDuty } from "../middleware/auth.js";
 import {
   AttendanceDay, AttendanceSession, AuditLog, DailyWorkReport, DeviceBindingRequest, Expense,
   InventoryItem, ItemIssue, ItemReturn, LeaveApplication, LeavePolicy, Notification,
@@ -14,6 +14,7 @@ import {
 import { attendanceRestoreQuery } from "../services/attendance.js";
 import { canAddCEODevice, canDecideDeviceRequest } from "../services/devicePolicy.js";
 import { calendarDaysBetween, leaveDaysForApplications, leaveDaysForYear, pairedHalfLeaveDays } from "../services/leaveDuration.js";
+import { attendanceRoster, buildAttendanceWorkbook } from "../services/attendanceSheet.js";
 import { attendanceNeedsExecutiveApproval, pakistanDateKey } from "../utils/date.js";
 import { fail, ok } from "../utils/http.js";
 
@@ -35,7 +36,7 @@ const leavePolicyForClient = (policy: any | null, includeDraft = false) => ({
   annualEntitlements: policy && (policy.active || includeDraft)
     ? policy.annualEntitlements
     : {},
-  allowPastDates: true,
+  allowPastDates: false,
   weekendsCountAsLeave: true,
   holidaysCountAsLeave: true,
   allowPendingCancellation: true,
@@ -530,7 +531,8 @@ operationsRoutes.get("/leave/overview", requireAuth, async (req, res) => {
   const year = parsedYear.data;
   const from = `${year}-01-01`;
   const to = `${year}-12-31`;
-  const canManage = ["GM Admin", "CEO Super Admin"].includes(req.auth!.role);
+  const canManage = ["GM Admin", "CEO Super Admin"].includes(req.auth!.role)
+    || req.auth!.authorities.includes("leaveApproval");
   const isCeo = req.auth!.role === "CEO Super Admin";
   const range = {
     $or: [
@@ -651,6 +653,28 @@ operationsRoutes.patch("/leave/policy", requireAuth, requireRoles("CEO Super Adm
   return ok(res, leavePolicyForClient(policy, true));
 });
 
+function leaveCoveredDates(application: {
+  fromDate?: string;
+  toDate?: string;
+  dayBreakdown?: { date?: string }[];
+}) {
+  const dates = new Set<string>();
+  for (const day of application.dayBreakdown || []) {
+    if (day?.date) dates.add(day.date);
+  }
+  const start = application.fromDate;
+  const end = application.toDate || application.fromDate;
+  if (!start || !end || start > end) return dates;
+  for (
+    let cursor = new Date(`${start}T00:00:00Z`);
+    cursor <= new Date(`${end}T00:00:00Z`);
+    cursor.setUTCDate(cursor.getUTCDate() + 1)
+  ) {
+    dates.add(cursor.toISOString().slice(0, 10));
+  }
+  return dates;
+}
+
 operationsRoutes.post("/leave", requireAuth, requireRoles(
   "Employee",
   "Manager",
@@ -685,6 +709,9 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
   };
   if (!dateIsValid(data.fromDate) || !dateIsValid(data.toDate) || data.fromDate > data.toDate) {
     return fail(res, 400, "Leave dates are invalid", "VALIDATION_ERROR");
+  }
+  if (data.fromDate < pakistanDateKey(new Date())) {
+    return fail(res, 400, "Leave starts from today. Earlier dates cannot be selected.", "VALIDATION_ERROR");
   }
   const dayKeys = data.dayBreakdown.map((day) => day.date);
   if (new Set(dayKeys).size !== dayKeys.length || dayKeys.some((date) =>
@@ -758,13 +785,27 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
     }
   }
 
-  const overlapping = await LeaveApplication.exists({
+  const pendingLeave = await LeaveApplication.exists({
     user: req.auth!.userId,
-    status: { $in: ["Pending", "Approved"] },
-    fromDate: { $lte: data.toDate },
-    toDate: { $gte: data.fromDate },
+    status: "Pending",
   });
-  if (overlapping) return fail(res, 409, "These dates overlap a pending or approved leave application", "LEAVE_DATE_CONFLICT");
+  if (pendingLeave) {
+    return fail(res, 409, "You already have a leave waiting for approval. You can apply again after it is approved or rejected.", "LEAVE_ALREADY_PENDING");
+  }
+  const requestedDates = data.category === "STL"
+    ? [data.fromDate]
+    : data.dayBreakdown.map((day) => day.date);
+  const approvedLeaves = await LeaveApplication.find({
+    user: req.auth!.userId,
+    status: "Approved",
+  }).select("fromDate toDate dayBreakdown").lean();
+  const approvedDates = new Set<string>();
+  for (const application of approvedLeaves) {
+    for (const date of leaveCoveredDates(application)) approvedDates.add(date);
+  }
+  if (requestedDates.some((date) => approvedDates.has(date))) {
+    return fail(res, 409, "These dates already have an approved leave. You cannot apply for another leave, including a half day or a different leave type, on the same day.", "LEAVE_DATE_CONFLICT");
+  }
   const requestedDays = pairedHalfLeaveDays(data.dayBreakdown.map((day) => day.part));
   let doctorNote: { publicId: string; secureUrl: string; originalName: string } | undefined;
   if (data.doctorAttachment) {
@@ -811,7 +852,8 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
 });
 
 operationsRoutes.get("/leave", requireAuth, async (req, res) => {
-  const canViewAll = ["GM Admin", "CEO Super Admin"].includes(req.auth!.role);
+  const canViewAll = ["GM Admin", "CEO Super Admin"].includes(req.auth!.role)
+    || req.auth!.authorities.includes("leaveApproval");
   const filter: Record<string, unknown> = canViewAll ? {} : { user: req.auth!.userId };
   if (req.query.status) filter.status = req.query.status;
   return ok(res, await LeaveApplication.find(filter).sort({ createdAt: -1 }).limit(100).populate("user", "fullName employeeId role"));
@@ -859,7 +901,7 @@ operationsRoutes.post("/leave/:id/change-request", requireAuth, async (req, res)
   return ok(res, application);
 });
 
-operationsRoutes.post("/leave/:id/decision", requireAuth, requireRoles("GM Admin", "CEO Super Admin"), async (req, res) => {
+operationsRoutes.post("/leave/:id/decision", requireAuth, allowRoleOrDuty(["GM Admin", "CEO Super Admin"], "leaveApproval"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid leave application ID", "VALIDATION_ERROR");
   const parsed = z.object({
     decision: z.enum(["Approved", "Rejected"]),
@@ -926,7 +968,7 @@ operationsRoutes.post("/leave/:id/decision", requireAuth, requireRoles("GM Admin
   });
 });
 
-operationsRoutes.post("/sheets", requireAuth, requireRoles("Tentative Sheet Admin", "CEO Super Admin"), async (req, res) => {
+operationsRoutes.post("/sheets", requireAuth, allowRoleOrDuty(["Tentative Sheet Admin", "CEO Super Admin"], "tentativeSheet"), async (req, res) => {
   const parsed = z.object({
     dateFor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     cbre: z.string().trim().min(1).max(100),
@@ -942,7 +984,7 @@ operationsRoutes.post("/sheets", requireAuth, requireRoles("Tentative Sheet Admi
   return ok(res, sheet, 201);
 });
 
-operationsRoutes.put("/sheets/:id", requireAuth, requireRoles("Tentative Sheet Admin", "CEO Super Admin"), async (req, res) => {
+operationsRoutes.put("/sheets/:id", requireAuth, allowRoleOrDuty(["Tentative Sheet Admin", "CEO Super Admin"], "tentativeSheet"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid sheet ID", "VALIDATION_ERROR");
   const parsed = z.object({
     dateFor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -966,7 +1008,7 @@ operationsRoutes.put("/sheets/:id", requireAuth, requireRoles("Tentative Sheet A
   return ok(res, sheet);
 });
 
-operationsRoutes.post("/sheets/:id/publish", requireAuth, requireRoles("Tentative Sheet Admin", "CEO Super Admin"), async (req, res) => {
+operationsRoutes.post("/sheets/:id/publish", requireAuth, allowRoleOrDuty(["Tentative Sheet Admin", "CEO Super Admin"], "tentativeSheet"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid sheet ID", "VALIDATION_ERROR");
   const sheet = await TentativeSheet.findById(req.params.id);
   if (!sheet) return fail(res, 404, "Sheet not found", "NOT_FOUND");
@@ -988,7 +1030,7 @@ operationsRoutes.post("/sheets/:id/publish", requireAuth, requireRoles("Tentativ
   return ok(res, sheet);
 });
 
-operationsRoutes.post("/sheets/:id/pdf", requireAuth, requireRoles("Tentative Sheet Admin", "CEO Super Admin"), upload.single("pdf"), async (req, res) => {
+operationsRoutes.post("/sheets/:id/pdf", requireAuth, allowRoleOrDuty(["Tentative Sheet Admin", "CEO Super Admin"], "tentativeSheet"), upload.single("pdf"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid sheet ID", "VALIDATION_ERROR");
   if (!req.file || req.file.mimetype !== "application/pdf") {
     return fail(res, 400, "A generated PDF is required", "INVALID_FILE");
@@ -1019,7 +1061,7 @@ operationsRoutes.post("/sheets/:id/pdf", requireAuth, requireRoles("Tentative Sh
   return ok(res, sheet);
 });
 
-operationsRoutes.get("/sheets/:id/versions", requireAuth, requireRoles("Tentative Sheet Admin", "CEO Super Admin", "GM Admin"), async (req, res) => {
+operationsRoutes.get("/sheets/:id/versions", requireAuth, allowRoleOrDuty(["Tentative Sheet Admin", "CEO Super Admin", "GM Admin"], "tentativeSheet"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid sheet ID", "VALIDATION_ERROR");
   const versions = await TentativeSheetVersion.find({ sheet: req.params.id })
     .sort({ version: -1 })
@@ -1028,7 +1070,7 @@ operationsRoutes.get("/sheets/:id/versions", requireAuth, requireRoles("Tentativ
   return ok(res, versions);
 });
 
-operationsRoutes.post("/sheets/:id/archive", requireAuth, requireRoles("Tentative Sheet Admin", "CEO Super Admin"), async (req, res) => {
+operationsRoutes.post("/sheets/:id/archive", requireAuth, allowRoleOrDuty(["Tentative Sheet Admin", "CEO Super Admin"], "tentativeSheet"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid sheet ID", "VALIDATION_ERROR");
   const sheet = await TentativeSheet.findOneAndUpdate(
     { _id: req.params.id, status: { $ne: "Archived" } },
@@ -1040,7 +1082,8 @@ operationsRoutes.post("/sheets/:id/archive", requireAuth, requireRoles("Tentativ
 });
 
 operationsRoutes.get("/sheets", requireAuth, async (req, res) => {
-  const canManage = ["Tentative Sheet Admin", "CEO Super Admin", "GM Admin"].includes(req.auth!.role);
+  const canManage = ["Tentative Sheet Admin", "CEO Super Admin", "GM Admin"].includes(req.auth!.role)
+    || req.auth!.authorities.includes("tentativeSheet");
   const filter = canManage ? { status: { $ne: "Archived" } } : { status: "Published" };
   const sheets = await TentativeSheet.find(filter)
     .sort({ dateFor: -1 })
@@ -1059,11 +1102,11 @@ operationsRoutes.get("/sheets", requireAuth, async (req, res) => {
   })));
 });
 
-operationsRoutes.get("/inventory", requireAuth, requireRoles("CEO Super Admin", "GM Admin", "Store Keeper"), async (_req, res) => {
+operationsRoutes.get("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (_req, res) => {
   return ok(res, await InventoryItem.find().sort({ name: 1 }));
 });
 
-operationsRoutes.post("/inventory", requireAuth, requireRoles("CEO Super Admin", "GM Admin", "Store Keeper"), async (req, res) => {
+operationsRoutes.post("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (req, res) => {
   const parsed = z.object({ name: z.string().trim().min(1), description: z.string().optional(), openingStock: z.number().int().nonnegative().optional() }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid inventory item", "VALIDATION_ERROR");
   const item = await InventoryItem.create({ name: parsed.data.name, description: parsed.data.description, usableStock: parsed.data.openingStock || 0 });
@@ -1071,7 +1114,7 @@ operationsRoutes.post("/inventory", requireAuth, requireRoles("CEO Super Admin",
   return ok(res, item, 201);
 });
 
-operationsRoutes.post("/inventory/:id/transaction", requireAuth, requireRoles("CEO Super Admin", "GM Admin", "Store Keeper"), async (req, res) => {
+operationsRoutes.post("/inventory/:id/transaction", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (req, res) => {
   const parsed = z.object({ type: z.enum(["Stock In", "Stock Out", "Issue", "Damage", "Lost"]), quantity: z.number().int().positive(), employeeId: z.string().optional(), notes: z.string().optional() }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid stock transaction", "VALIDATION_ERROR");
   const item = await InventoryItem.findById(req.params.id);
@@ -1088,7 +1131,7 @@ operationsRoutes.post("/inventory/:id/transaction", requireAuth, requireRoles("C
   return ok(res, transaction, 201);
 });
 
-operationsRoutes.get("/inventory/employees", requireAuth, requireRoles("CEO Super Admin", "GM Admin", "Store Keeper"), async (_req, res) => {
+operationsRoutes.get("/inventory/employees", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (_req, res) => {
   const employees = await User.find({ role: "Employee", status: "Approved" })
     .select("fullName employeeId")
     .sort({ fullName: 1 })
@@ -1097,7 +1140,7 @@ operationsRoutes.get("/inventory/employees", requireAuth, requireRoles("CEO Supe
   return ok(res, employees);
 });
 
-operationsRoutes.get("/inventory/issues", requireAuth, requireRoles("CEO Super Admin", "GM Admin", "Store Keeper"), async (req, res) => {
+operationsRoutes.get("/inventory/issues", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (req, res) => {
   const filter = req.query.open === "true"
     ? { status: { $in: ["Issued", "Partially Returned"] } }
     : {};
@@ -1111,7 +1154,7 @@ operationsRoutes.get("/inventory/issues", requireAuth, requireRoles("CEO Super A
   return ok(res, issues);
 });
 
-operationsRoutes.post("/inventory/:id/issues", requireAuth, requireRoles("CEO Super Admin", "GM Admin", "Store Keeper"), async (req, res) => {
+operationsRoutes.post("/inventory/:id/issues", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid inventory item ID", "VALIDATION_ERROR");
   const parsed = z.object({
     employeeId: z.string().min(1),
@@ -1184,7 +1227,7 @@ operationsRoutes.post("/inventory/:id/issues", requireAuth, requireRoles("CEO Su
   return ok(res, issue, 201);
 });
 
-operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, requireRoles("CEO Super Admin", "GM Admin", "Store Keeper"), async (req, res) => {
+operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.issueId)) return fail(res, 400, "Invalid issue ID", "VALIDATION_ERROR");
   const issued = await ItemIssue.findById(req.params.issueId).select("disposition");
   if (issued && issued.disposition && issued.disposition !== "Returnable") {
@@ -1447,6 +1490,37 @@ function addSheet(workbook: ExcelJS.Workbook, name: string, rows: unknown[][]) {
   const sheet = workbook.addWorksheet(name);
   for (const row of rows) sheet.addRow(row.map((value) => value == null ? "" : String(value)));
 }
+
+operationsRoutes.get("/exports/attendance-people", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (_req, res) => {
+  const people = await attendanceRoster();
+  return ok(res, people.map((person) => ({
+    id: person._id,
+    fullName: person.fullName,
+    employeeId: person.employeeId || "",
+    role: person.role,
+  })));
+});
+
+operationsRoutes.get("/exports/attendance-sheet", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (req, res) => {
+  const year = Number(req.query.year);
+  const month = Number(req.query.month);
+  const scope = req.query.scope === "admins" || req.query.scope === "selected" ? req.query.scope : "all";
+  const ids = typeof req.query.ids === "string"
+    ? req.query.ids.split(",").map((id) => id.trim()).filter((id) => mongoose.isValidObjectId(id))
+    : [];
+  if (!Number.isInteger(year) || year < 2020 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) {
+    return fail(res, 400, "Choose a valid month and year", "VALIDATION_ERROR");
+  }
+  if (scope === "selected" && !ids.length) {
+    return fail(res, 400, "Select at least one person", "VALIDATION_ERROR");
+  }
+  const workbook = await buildAttendanceWorkbook({ year, month, scope, ids });
+  const file = Buffer.from(await workbook.xlsx.writeBuffer());
+  const filename = `monthly-attendance-${year}-${String(month).padStart(2, "0")}.xlsx`;
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.setHeader("Content-Disposition", `attachment; filename=${filename}`);
+  return res.send(file);
+});
 
 operationsRoutes.get("/exports/records", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (_req, res) => {
   const [users, attendance, leaves, expenses, inventory] = await Promise.all([
