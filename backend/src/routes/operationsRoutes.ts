@@ -1169,7 +1169,15 @@ operationsRoutes.get("/sheets", requireAuth, async (req, res) => {
 });
 
 operationsRoutes.get("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (_req, res) => {
-  return ok(res, await InventoryItem.find().sort({ name: 1 }));
+  const items = await InventoryItem.find().sort({ name: 1 }).lean();
+  return ok(res, items.map((item) => ({
+    _id: item._id.toString(),
+    name: item.name || "Unnamed item",
+    description: item.description || "",
+    usableStock: item.usableStock ?? 0,
+    damagedStock: item.damagedStock ?? 0,
+    lostStock: item.lostStock ?? 0,
+  })));
 });
 
 operationsRoutes.post("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (req, res) => {
@@ -1203,7 +1211,11 @@ operationsRoutes.get("/inventory/employees", requireAuth, allowRoleOrDuty(["CEO 
     .sort({ fullName: 1 })
     .limit(500)
     .lean();
-  return ok(res, employees);
+  return ok(res, employees.map((employee) => ({
+    _id: employee._id.toString(),
+    fullName: employee.fullName || "Unknown employee",
+    employeeId: employee.employeeId || "",
+  })));
 });
 
 operationsRoutes.get("/inventory/issues", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (req, res) => {
@@ -1217,7 +1229,26 @@ operationsRoutes.get("/inventory/issues", requireAuth, allowRoleOrDuty(["CEO Sup
     .sort({ createdAt: -1 })
     .limit(500)
     .lean();
-  return ok(res, issues);
+  return ok(res, issues.map((issue) => {
+    const item = issue.item && typeof issue.item === "object" ? issue.item : null;
+    const employee = issue.employee && typeof issue.employee === "object" ? issue.employee : null;
+    return {
+      _id: issue._id.toString(),
+      quantity: issue.quantity ?? 0,
+      returnedQuantity: issue.returnedQuantity ?? 0,
+      status: issue.status || "Issued",
+      disposition: issue.disposition || "Returnable",
+      item: {
+        _id: item?._id?.toString?.() || "unknown",
+        name: item?.name || "Unknown item",
+      },
+      employee: {
+        _id: employee?._id?.toString?.() || "unknown",
+        fullName: employee?.fullName || "Unknown employee",
+        employeeId: employee?.employeeId || "",
+      },
+    };
+  }));
 });
 
 operationsRoutes.post("/inventory/:id/issues", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (req, res) => {

@@ -19,12 +19,12 @@ class StoreInventoryItem {
 
   factory StoreInventoryItem.fromJson(Map<String, dynamic> json) =>
       StoreInventoryItem(
-        id: _requiredString(json['_id']),
-        name: _requiredString(json['name']),
-        description: json['description'] as String? ?? '',
-        usableStock: _requiredInt(json['usableStock']),
-        damagedStock: _requiredInt(json['damagedStock']),
-        lostStock: _requiredInt(json['lostStock']),
+        id: _text(json['_id'], 'unknown'),
+        name: _text(json['name'], 'Unnamed item'),
+        description: json['description'] is String ? json['description'] as String : '',
+        usableStock: _int(json['usableStock']),
+        damagedStock: _int(json['damagedStock']),
+        lostStock: _int(json['lostStock']),
       );
 }
 
@@ -36,9 +36,9 @@ class StoreEmployee {
   final String? employeeId;
 
   factory StoreEmployee.fromJson(Map<String, dynamic> json) => StoreEmployee(
-    id: _requiredString(json['_id']),
-    name: _requiredString(json['fullName']),
-    employeeId: json['employeeId'] as String?,
+    id: _text(json['_id'], 'unknown'),
+    name: _text(json['fullName'], 'Unknown employee'),
+    employeeId: json['employeeId'] is String ? json['employeeId'] as String : null,
   );
 }
 
@@ -64,16 +64,22 @@ class StoreItemIssue {
   int get outstanding => quantity - returnedQuantity;
 
   factory StoreItemIssue.fromJson(Map<String, dynamic> json) {
-    final item = _requiredMap(json['item']);
-    final employee = _requiredMap(json['employee']);
+    final item = json['item'] is Map
+        ? Map<String, dynamic>.from(json['item'] as Map)
+        : const <String, dynamic>{};
+    final employee = json['employee'] is Map
+        ? Map<String, dynamic>.from(json['employee'] as Map)
+        : const <String, dynamic>{};
     return StoreItemIssue(
-      id: _requiredString(json['_id']),
-      itemName: _requiredString(item['name']),
-      employeeName: _requiredString(employee['fullName']),
-      quantity: _requiredInt(json['quantity']),
-      returnedQuantity: _requiredInt(json['returnedQuantity']),
-      status: _requiredString(json['status']),
-      disposition: json['disposition'] as String? ?? 'Returnable',
+      id: _text(json['_id'], 'unknown'),
+      itemName: _text(item['name'], 'Unknown item'),
+      employeeName: _text(employee['fullName'], 'Unknown employee'),
+      quantity: _int(json['quantity']),
+      returnedQuantity: _int(json['returnedQuantity']),
+      status: _text(json['status'], 'Issued'),
+      disposition: json['disposition'] is String
+          ? json['disposition'] as String
+          : 'Returnable',
     );
   }
 }
@@ -165,23 +171,7 @@ class ApiStoreService {
   }
 }
 
-String _requiredString(Object? value) {
-  if (value is! String || value.isEmpty) {
-    throw const ApiException('The store response was invalid.');
-  }
-  return value;
-}
+String _text(Object? value, String fallback) =>
+    value is String && value.isNotEmpty ? value : fallback;
 
-int _requiredInt(Object? value) {
-  if (value is! num) {
-    throw const ApiException('The store response was invalid.');
-  }
-  return value.toInt();
-}
-
-Map<String, dynamic> _requiredMap(Object? value) {
-  if (value is! Map) {
-    throw const ApiException('The store response was invalid.');
-  }
-  return Map<String, dynamic>.from(value);
-}
+int _int(Object? value) => value is num ? value.toInt() : 0;
