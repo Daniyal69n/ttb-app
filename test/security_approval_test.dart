@@ -279,14 +279,14 @@ void main() {
     expect(find.byType(ListView), findsOneWidget);
     for (var attempt = 0;
         attempt < 8 &&
-            find.textContaining('Additional CEO device').evaluate().isEmpty;
+            find.textContaining('Additional Level 4 device').evaluate().isEmpty;
         attempt++) {
       await tester.drag(find.byType(ListView), const Offset(0, -300));
       await tester.pumpAndSettle();
     }
-    expect(find.textContaining('Additional CEO device'), findsOneWidget);
+    expect(find.textContaining('Additional Level 4 device'), findsOneWidget);
     final ownRequestCard = find.ancestor(
-      of: find.textContaining('Additional CEO device'),
+      of: find.textContaining('Additional Level 4 device'),
       matching: find.byType(Card),
     );
     expect(
@@ -487,7 +487,7 @@ void main() {
 
     expect(find.text('Approve Device'), findsNothing);
     expect(
-      find.textContaining('Only the CEO Super Admin logged in on an active CEO device'),
+      find.textContaining('Only Level 4, logged in on an active Level 4 device'),
       findsOneWidget,
     );
   });

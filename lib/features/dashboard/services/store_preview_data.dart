@@ -388,11 +388,5 @@ class StorePreviewData extends ChangeNotifier {
     );
   }
 
-  String _roleLabel(UserRole role) => switch (role) {
-    UserRole.employee || UserRole.manager => 'Employee',
-    UserRole.administrator => 'Tentative Sheet Admin',
-    UserRole.gmAdministrator => 'GM Admin',
-    UserRole.ceoSuperAdmin => 'CEO',
-    UserRole.storeKeeper => 'Store Keeper',
-  };
+  String _roleLabel(UserRole role) => role.levelLabel;
 }

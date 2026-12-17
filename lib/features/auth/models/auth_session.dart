@@ -7,6 +7,16 @@ enum UserRole {
   storeKeeper,
 }
 
+extension UserRoleAuthority on UserRole {
+  /// Shown in the app. Job titles such as GM and Director stay on printed forms.
+  String get levelLabel => switch (this) {
+    UserRole.employee || UserRole.manager => 'Level 1',
+    UserRole.administrator || UserRole.storeKeeper => 'Level 2',
+    UserRole.gmAdministrator => 'Level 3',
+    UserRole.ceoSuperAdmin => 'Level 4',
+  };
+}
+
 class AuthUser {
   const AuthUser({
     required this.id,

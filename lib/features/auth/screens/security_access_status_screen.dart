@@ -131,7 +131,7 @@ class _SecurityAccessStatusScreenState
 
   String get _message => switch (_result.status) {
     SecurityGateStatus.devicePending =>
-      'Your device registration request has been submitted. Please wait while the CEO or GM Admin reviews your request.',
+      'Your device registration request has been submitted. Please wait while Level 4 or Level 3 reviews your request.',
     SecurityGateStatus.accountPending =>
       'Your account request is awaiting approval. Dashboard access remains blocked until an authorized approver decides.',
     SecurityGateStatus.accountRejected =>

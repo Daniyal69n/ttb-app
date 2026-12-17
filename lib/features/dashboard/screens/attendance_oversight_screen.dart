@@ -537,13 +537,7 @@ class _OverviewEmpty extends StatelessWidget {
   );
 }
 
-String _roleLabel(UserRole role) => switch (role) {
-  UserRole.employee || UserRole.manager => 'Employee',
-  UserRole.administrator => 'Tentative Sheet Admin',
-  UserRole.gmAdministrator => 'GM Admin',
-  UserRole.ceoSuperAdmin => 'CEO',
-  UserRole.storeKeeper => 'Store Keeper',
-};
+String _roleLabel(UserRole role) => role.levelLabel;
 
 bool _sameMonth(DateTime first, DateTime second) =>
     first.year == second.year && first.month == second.month;

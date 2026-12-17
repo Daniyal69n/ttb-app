@@ -75,10 +75,6 @@ class LeaveApplicationPdf {
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
-                    pw.Text(
-                      'ISO 45001:2018',
-                      style: const pw.TextStyle(fontSize: 8),
-                    ),
                   ],
                 ),
               ],
@@ -173,26 +169,6 @@ class LeaveApplicationPdf {
               ],
             ),
             pw.SizedBox(height: 18),
-            pw.Row(
-              children: [
-                pw.Expanded(child: _field('Employee Signature', '')),
-                pw.SizedBox(width: 16),
-                pw.Expanded(
-                  child: _field('Date', date(application.submittedAt)),
-                ),
-              ],
-            ),
-            pw.SizedBox(height: 4),
-            pw.Text(
-              application.status == LeaveStatus.approved
-                  ? 'Electronically generated, already online approved.'
-                  : 'Electronically generated.',
-              style: pw.TextStyle(
-                fontSize: 9,
-                fontStyle: pw.FontStyle.italic,
-              ),
-            ),
-            pw.SizedBox(height: 16),
             _box('Office Use Only'),
             pw.SizedBox(height: 8),
             _field(
@@ -200,11 +176,9 @@ class LeaveApplicationPdf {
               application.approvalComment ?? approval?.comment ?? '',
             ),
             pw.SizedBox(height: 10),
-            _field('Approved By', approved?.approverName ?? ''),
-            pw.SizedBox(height: 10),
             pw.Row(
               children: [
-                pw.Expanded(child: _field('Admin Signature', '')),
+                pw.Expanded(child: _field('Approved By', approved?.approverName ?? '')),
                 pw.SizedBox(width: 16),
                 pw.Expanded(
                   child: _field(
@@ -217,12 +191,10 @@ class LeaveApplicationPdf {
             pw.SizedBox(height: 14),
             pw.Center(
               child: pw.Text(
-                application.status == LeaveStatus.approved
-                    ? 'Electronically generated, already online approved. ISO 45001:2018'
-                    : 'Electronically generated. ISO 45001:2018',
+                'ELECTRONICALLY GENERATED',
                 style: pw.TextStyle(
-                  fontSize: 9,
-                  fontStyle: pw.FontStyle.italic,
+                  fontSize: 10,
+                  fontWeight: pw.FontWeight.bold,
                 ),
               ),
             ),

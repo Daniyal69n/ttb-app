@@ -32,13 +32,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
   bool get _canReview =>
       _role == UserRole.gmAdministrator || _role == UserRole.ceoSuperAdmin;
 
-  String get _roleName => switch (_role) {
-    UserRole.employee || UserRole.manager => 'Employee',
-    UserRole.administrator => 'Tentative Sheet Admin',
-    UserRole.gmAdministrator => 'GM Admin',
-    UserRole.storeKeeper => 'Store Keeper',
-    UserRole.ceoSuperAdmin => 'CEO Super Admin',
-  };
+  String get _roleName => _role.levelLabel;
 
   @override
   void initState() {
@@ -313,7 +307,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
     final result = await showDialog<_ReviewDecision>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(override ? 'CEO override review' : 'Review report'),
+        title: Text(override ? 'Level 4 override review' : 'Review report'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -332,7 +326,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
                   controller: reason,
                   maxLength: 500,
                   decoration: const InputDecoration(
-                    labelText: 'CEO override reason (required)',
+                    labelText: 'Level 4 override reason (required)',
                   ),
                 ),
             ],
@@ -580,7 +574,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
                   TextButton(
                     onPressed: _isUpdating ? null : () => _review(report),
                     child: Text(
-                      _canOverride(report) ? 'CEO review / override' : 'Review',
+                      _canOverride(report) ? 'Level 4 review / override' : 'Review',
                     ),
                   ),
                 ],
@@ -603,7 +597,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
                             : () =>
                                   _review(report, correctionId: correction.id),
                         child: Text(
-                          _canOverride(report) ? 'CEO decide' : 'Decide',
+                          _canOverride(report) ? 'Level 4 decide' : 'Decide',
                         ),
                       ),
                     ],

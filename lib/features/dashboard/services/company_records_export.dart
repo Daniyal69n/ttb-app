@@ -12,11 +12,23 @@ import 'local_file_bytes.dart';
 const _xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 Future<void> downloadCompanyRecords(BuildContext context) async {
+  final choice = await showModalBottomSheet<_RecordsChoice>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.darkSurface,
+    builder: (context) => const _RecordsPicker(),
+  );
+  if (choice == null || !context.mounted) return;
+  final from = _dateKey(choice.from);
+  final to = _dateKey(choice.to);
   try {
-    final bytes = await ApiClient.instance.getBytes('/exports/records');
+    final bytes = await ApiClient.instance.getBytes(
+      '/exports/records?kind=${choice.kind}&from=$from&to=$to',
+    );
+    final name = 'ttb-${choice.kind}-$from-to-$to.xlsx';
     final saved = await FilePicker.saveFile(
       dialogTitle: 'Save company records',
-      fileName: 'ttb-opsdesk-records.xlsx',
+      fileName: name,
       mimeType: _xlsxType,
       bytes: Uint8List.fromList(bytes),
     );
@@ -25,13 +37,12 @@ Future<void> downloadCompanyRecords(BuildContext context) async {
         ? saved.toFilePath()
         : kIsWeb
         ? null
-        : await copyBytesForOpening('ttb-opsdesk-records.xlsx', bytes);
+        : await copyBytesForOpening(name, bytes);
     if (path == null) {
+      if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Saved as ttb-opsdesk-records.xlsx. Open it with Google Sheets or Excel.',
-          ),
+        SnackBar(
+          content: Text('Saved as $name. Open it with Google Sheets or Excel.'),
         ),
       );
       return;
@@ -40,10 +51,8 @@ Future<void> downloadCompanyRecords(BuildContext context) async {
     if (!context.mounted) return;
     if (opened.type != ResultType.done) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Saved as ttb-opsdesk-records.xlsx. Open it with Google Sheets or Excel.',
-          ),
+        SnackBar(
+          content: Text('Saved as $name. Open it with Google Sheets or Excel.'),
         ),
       );
     }
@@ -55,6 +64,128 @@ Future<void> downloadCompanyRecords(BuildContext context) async {
     }
   }
 }
+
+class _RecordsChoice {
+  const _RecordsChoice({
+    required this.kind,
+    required this.from,
+    required this.to,
+  });
+
+  final String kind;
+  final DateTime from;
+  final DateTime to;
+}
+
+class _RecordsPicker extends StatefulWidget {
+  const _RecordsPicker();
+
+  @override
+  State<_RecordsPicker> createState() => _RecordsPickerState();
+}
+
+class _RecordsPickerState extends State<_RecordsPicker> {
+  static const _kinds = [
+    ('all', 'All records'),
+    ('leave', 'Leave records'),
+    ('attendance', 'Attendance records'),
+    ('expenses', 'Expense records'),
+    ('accounts', 'Account records'),
+    ('inventory', 'Inventory records'),
+  ];
+
+  String _kind = 'all';
+  late DateTime _from = DateTime(DateTime.now().year, DateTime.now().month, 1);
+  late DateTime _to = DateTime.now();
+
+  Future<void> _pick(bool start) async {
+    final initial = start ? _from : _to;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+      currentDate: DateTime.now(),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (start) {
+        _from = picked;
+        if (_from.isAfter(_to)) _to = _from;
+      } else {
+        _to = picked;
+        if (_to.isBefore(_from)) _from = _to;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Download records',
+          style: TextStyle(
+            color: AppColors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Choose what to include and the date range. Attendance, leave, and expenses use those dates. Accounts and inventory are the current lists.',
+          style: TextStyle(color: AppColors.white),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: _kind,
+          decoration: const InputDecoration(labelText: 'Records'),
+          items: [
+            for (final kind in _kinds)
+              DropdownMenuItem(value: kind.$1, child: Text(kind.$2)),
+          ],
+          onChanged: (value) {
+            if (value != null) setState(() => _kind = value);
+          },
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => _pick(true),
+                child: Text('From ${_dateKey(_from)}'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => _pick(false),
+                child: Text('To ${_dateKey(_to)}'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: () => Navigator.pop(
+            context,
+            _RecordsChoice(kind: _kind, from: _from, to: _to),
+          ),
+          child: const Text('Download'),
+        ),
+      ],
+    ),
+  );
+}
+
+String _dateKey(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
 
 Future<void> downloadAttendanceSheet(BuildContext context) async {
   final choice = await showModalBottomSheet<_AttendanceChoice>(
@@ -270,7 +401,7 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                         padding: const EdgeInsets.all(20),
                         child: Text(
                           _scope == 'admins'
-                              ? 'Downloads GM, Tentative Sheet Admin, Store Keeper, and CEO rows only.'
+                              ? 'Downloads Level 3, Level 2, and Level 4 rows only.'
                               : 'Downloads every approved employee and admin.',
                           style: const TextStyle(color: AppColors.white),
                         ),

@@ -202,7 +202,7 @@ class _CeoAccountManagementScreenState
                             account['fullName'] as String? ?? 'Unknown user',
                           ),
                           subtitle: Text(
-                            '${account['role']} · ${account['status']}\n'
+                            '${_levelName('${account['role']}')} · ${account['status']}\n'
                             '${account['email']}',
                           ),
                           isThreeLine: true,
@@ -455,11 +455,13 @@ class _CeoAccountEditorScreenState extends State<_CeoAccountEditorScreen> {
             if (!_isCeo) ...[
               DropdownButtonFormField<String>(
                 initialValue: _role,
-                decoration: const InputDecoration(labelText: 'Role'),
+                decoration: const InputDecoration(labelText: 'Level'),
                 items: _roles
                     .map(
-                      (role) =>
-                          DropdownMenuItem(value: role, child: Text(role)),
+                      (role) => DropdownMenuItem(
+                        value: role,
+                        child: Text(_levelName(role)),
+                      ),
                     )
                     .toList(),
                 onChanged: _saving
@@ -493,7 +495,7 @@ class _CeoAccountEditorScreenState extends State<_CeoAccountEditorScreen> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  'The primary CEO role and status are protected.',
+                  'The primary Level 4 role and status are protected.',
                   style: TextStyle(color: AppColors.primaryPurple),
                 ),
               ),
@@ -577,3 +579,11 @@ class _CeoAccountEditorScreenState extends State<_CeoAccountEditorScreen> {
     ),
   );
 }
+
+String _levelName(String role) => switch (role) {
+  'Employee' => 'Level 1',
+  'Tentative Sheet Admin' || 'Store Keeper' => 'Level 2',
+  'GM Admin' => 'Level 3',
+  'CEO Super Admin' => 'Level 4',
+  _ => role,
+};

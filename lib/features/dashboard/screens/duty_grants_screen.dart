@@ -67,9 +67,11 @@ class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
     }
     setState(() => _savingId = person.id);
     try {
-      await ApiClient.instance.patch('/auth/users/${person.id}/authorities', {
-        'authorities': next.toList(),
-      });
+      await ApiClient.instance.patch(
+        '/auth/users/${person.id}/authorities',
+        {'authorities': next.toList()},
+        authenticated: true,
+      );
       if (!mounted) return;
       setState(() {
         _people = [
@@ -142,7 +144,7 @@ class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
                                 ),
                               ),
                               Text(
-                                '${person.role}${person.employeeId.isEmpty ? '' : ' · ${person.employeeId}'}',
+                                '${_levelName(person.role)}${person.employeeId.isEmpty ? '' : ' · ${person.employeeId}'}',
                                 style: TextStyle(color: AppColors.white.withValues(alpha: 0.66)),
                               ),
                               for (final duty in _duties)
@@ -164,6 +166,14 @@ class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
     );
   }
 }
+
+String _levelName(String role) => switch (role) {
+  'Employee' => 'Level 1',
+  'Tentative Sheet Admin' || 'Store Keeper' => 'Level 2',
+  'GM Admin' => 'Level 3',
+  'CEO Super Admin' => 'Level 4',
+  _ => role,
+};
 
 class _Person {
   const _Person({

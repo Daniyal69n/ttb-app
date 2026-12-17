@@ -90,7 +90,7 @@ class _ExtraDutiesCardState extends State<ExtraDutiesCard> {
               ),
               const SizedBox(height: 4),
               Text(
-                'The CEO assigned these duties in addition to your role.',
+                'Level 4 assigned these duties in addition to your level.',
                 style: TextStyle(color: AppColors.white.withValues(alpha: 0.66)),
               ),
               const SizedBox(height: 12),
@@ -142,7 +142,7 @@ class _ExtraDutiesCardState extends State<ExtraDutiesCard> {
         builder: (context) => AlertDialog(
           title: const Text('HSSE duty'),
           content: const Text(
-            'The CEO has assigned HSSE duty to this account. There is no separate HSSE workflow in the app yet.',
+            'Level 4 has assigned HSSE duty to this account. There is no separate HSSE workflow in the app yet.',
           ),
           actions: [
             TextButton(

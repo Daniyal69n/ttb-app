@@ -34,7 +34,7 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
 
   String get _title => switch (_section) {
     _StoreSection.dashboard =>
-      _isStoreKeeper ? 'Store Keeper Dashboard' : 'Store Management',
+      _isStoreKeeper ? 'Level 2 Store' : 'Store Management',
     _StoreSection.inventory => 'Current Inventory',
     _StoreSection.stockIn => 'Stock In',
     _StoreSection.issue => 'Issue Item',
@@ -281,8 +281,8 @@ class _StoreDrawer extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Text(
               isStoreKeeper
-                  ? 'Store Keeper access · no attendance or admin modules'
-                  : 'Authorized store access · CEO / GM Admin',
+                  ? 'Level 2 store access'
+                  : 'Authorized store access · Level 4 / Level 3',
               style: TextStyle(
                 color: AppColors.white.withValues(alpha: 0.55),
                 fontSize: 11,
@@ -2774,13 +2774,7 @@ void _showSaved(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-String _actorRole(UserRole role) => switch (role) {
-  UserRole.employee || UserRole.manager => 'Employee',
-  UserRole.administrator => 'Tentative Sheet Admin',
-  UserRole.gmAdministrator => 'GM Admin',
-  UserRole.ceoSuperAdmin => 'CEO',
-  UserRole.storeKeeper => 'Store Keeper',
-};
+String _actorRole(UserRole role) => role.levelLabel;
 
 String _conditionLabel(StoreItemCondition condition) => switch (condition) {
   StoreItemCondition.good => 'Good',

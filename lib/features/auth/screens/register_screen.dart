@@ -597,7 +597,7 @@ class _RegistrationApprovalNotice extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
     ),
     child: const Text(
-      'Employee accounts are reviewed before access. Operations administrator accounts are created by the CEO.',
+      'Level 1 accounts are reviewed before access. Level 2 and Level 3 accounts are created by Level 4.',
       style: TextStyle(color: AppColors.white, fontSize: 11),
     ),
   );

@@ -151,7 +151,7 @@ class _SecurityApprovalDashboardScreenState
               : request.userId == widget.session.user.id
               ? 'You cannot approve or reject your own account request.'
               : request.role == UserRole.ceoSuperAdmin
-              ? 'CEO Super Admin accounts cannot be approved here.'
+              ? 'Level 4 accounts cannot be approved here.'
               : null,
           onDetails: () => _showAccountDetails(request),
           onApprove: () => _decideAccount(request, approve: true),
@@ -167,7 +167,7 @@ class _SecurityApprovalDashboardScreenState
     emptyMessage: 'No eligible device binding requests.',
     children: [
       if (widget.session.user.role == UserRole.ceoSuperAdmin)
-        const _SectionHeading(title: 'Your Active CEO Devices (up to 5)'),
+        const _SectionHeading(title: 'Your active Level 4 devices (up to 5)'),
       for (final device in activeDevices)
         _ActiveDeviceCard(
           device: device,
@@ -187,7 +187,7 @@ class _SecurityApprovalDashboardScreenState
               : request.role == UserRole.ceoSuperAdmin &&
                     (widget.session.user.role != UserRole.ceoSuperAdmin ||
                         request.userId != widget.session.user.id)
-              ? 'Only the CEO Super Admin logged in on an active CEO device can approve or reject this request.'
+              ? 'Only Level 4, logged in on an active Level 4 device, can approve or reject this request.'
               : request.role != UserRole.ceoSuperAdmin &&
                     request.userId == widget.session.user.id
               ? 'You cannot approve or reject your own device request.'
@@ -240,7 +240,7 @@ class _SecurityApprovalDashboardScreenState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Remove this CEO device?'),
+        title: const Text('Remove this Level 4 device?'),
         content: Text(
           '${device.model} will no longer be able to sign in. '
           'You cannot remove the device currently in use.',
@@ -266,7 +266,7 @@ class _SecurityApprovalDashboardScreenState
       if (!mounted) return;
       setState(_reload);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Device removed from the CEO account.')),
+        const SnackBar(content: Text('Device removed from the Level 4 account.')),
       );
     } on SecurityApprovalException catch (error) {
       if (!mounted) return;
@@ -379,7 +379,7 @@ class _SecurityApprovalDashboardScreenState
             _DetailLine(
               label: 'Request type',
               value: request.isAdditional
-                  ? 'Additional CEO device'
+                  ? 'Additional Level 4 device'
                   : request.isReplacement
                   ? 'Replacement'
                   : 'New device',
@@ -393,7 +393,7 @@ class _SecurityApprovalDashboardScreenState
             _DetailLine(
               label: 'Current device status',
               value: request.isAdditional
-                  ? 'Existing CEO devices remain active'
+                  ? 'Existing Level 4 devices remain active'
                   : request.previousDevice == null
                   ? 'No previously active device'
                   : 'Previous device remains active until approval',
@@ -542,7 +542,7 @@ class _DeviceRequestCard extends StatelessWidget {
           _DetailLine(
             label: 'Request type',
             value: request.isAdditional
-                ? 'Additional CEO device'
+                ? 'Additional Level 4 device'
                 : request.isReplacement
                 ? 'Device replacement'
                 : 'New device',
@@ -550,7 +550,7 @@ class _DeviceRequestCard extends StatelessWidget {
           _DetailLine(
             label: 'Current device status',
             value: request.isAdditional
-                ? 'Existing CEO devices remain active'
+                ? 'Existing Level 4 devices remain active'
                 : request.previousDevice == null
                 ? 'No existing active device'
                 : 'Old device active · ${request.previousDevice!.model}',
@@ -867,13 +867,7 @@ class _SecurityDecisionDialogState extends State<_SecurityDecisionDialog> {
   );
 }
 
-String _roleName(UserRole role) => switch (role) {
-  UserRole.employee || UserRole.manager => 'Employee',
-  UserRole.administrator => 'Tentative Sheet Admin',
-  UserRole.gmAdministrator => 'GM Admin',
-  UserRole.ceoSuperAdmin => 'CEO Super Admin',
-  UserRole.storeKeeper => 'Store Keeper',
-};
+String _roleName(UserRole role) => role.levelLabel;
 
 String _dateTime(DateTime value) =>
     '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year} ${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';

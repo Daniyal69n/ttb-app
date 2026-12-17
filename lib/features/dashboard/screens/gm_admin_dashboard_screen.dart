@@ -32,7 +32,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'GM Admin access is required.',
+            'Level 3 access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),
@@ -44,7 +44,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
       child: Scaffold(
       backgroundColor: AppColors.black,
       appBar: AppBar(
-        title: const Text('GM Admin Dashboard'),
+        title: const Text('Level 3'),
         backgroundColor: AppColors.darkSurface,
         actions: [
           NotificationBellButton(
@@ -65,7 +65,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
         padding: const EdgeInsets.all(18),
         children: [
           Text(
-            'Welcome, ${session.user.displayName ?? 'GM Admin'}',
+            'Welcome, ${session.user.displayName ?? 'Level 3'}',
             style: const TextStyle(
               color: AppColors.white,
               fontSize: 22,
@@ -151,7 +151,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
           _GmFeatureCard(
             icon: Icons.table_view_outlined,
             title: 'Download Records',
-            subtitle: 'Excel file of accounts, attendance, leave, expenses, and inventory',
+            subtitle: 'Choose the records and the dates, then save the Excel file',
             onTap: () => downloadCompanyRecords(context),
           ),
           const SizedBox(height: 12),
@@ -190,7 +190,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
           _GmFeatureCard(
             icon: Icons.groups_outlined,
             title: 'Staff Leave Approvals',
-            subtitle: 'Review Tentative Sheet Admin and Store Keeper leave',
+            subtitle: 'Review Level 2 leave',
             onTap: () => _openLeave(context, LeaveGovernanceScope.staff),
           ),
           const SizedBox(height: 18),
@@ -229,7 +229,7 @@ const _attendanceItems = [
   (
     icon: Icons.groups_2_outlined,
     title: 'Staff Attendance',
-    subtitle: 'GM, Tentative Sheet Admin, and Store Keeper attendance',
+    subtitle: 'Level 3 and Level 2 attendance',
     section: AttendanceOversightSection.staff,
   ),
   (

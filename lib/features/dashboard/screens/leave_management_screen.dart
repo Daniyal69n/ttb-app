@@ -854,10 +854,10 @@ class _LeavePolicyNotice extends StatelessWidget {
           isActive
               ? 'Company leave applications use the active policy settings.'
               : isConfigured
-              ? 'Saved policy settings are not active. The CEO can activate '
+              ? 'Saved policy settings are not active. Level 4 can activate '
                     'them from the Policy section.'
               : 'CL, SL, and EOL balances will not be calculated and those '
-                    'applications cannot be submitted until the CEO activates '
+                    'applications cannot be submitted until Level 4 activates '
                     'the policy.',
         ),
       ),
@@ -993,7 +993,7 @@ class _LeavePolicyEditorState extends State<_LeavePolicyEditor> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('CEO Leave Policy', style: Theme.of(context).textTheme.titleLarge),
+        Text('Level 4 Leave Policy', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 6),
         const Text(
           'Configure annual entitlements. No day limits are assumed. '
@@ -1968,7 +1968,7 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       return 'Enter a reason for your leave application.';
     }
     if (_type != LeaveType.shortTime && widget.policy?.isActive != true) {
-      return 'Leave policy not configured. Contact the CEO Super Admin.';
+      return 'Leave policy not configured. Contact Level 4.';
     }
     if (_type != LeaveType.shortTime && _balance == null) {
       return 'Your available balance is unavailable. Try refreshing.';

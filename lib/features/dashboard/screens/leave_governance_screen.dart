@@ -345,8 +345,8 @@ class _HierarchyNote extends StatelessWidget {
     ),
     child: Text(
       isCeo
-          ? 'CEO sees eligible pending requests and decision history, including GM leave. First decision is final in this preview.'
-          : 'GM can decide employee, Tentative Sheet Admin, and Store Keeper leave. GM leave is visible to CEO only.',
+          ? 'Level 4 sees eligible pending requests and decision history, including Level 3 leave. First decision is final in this preview.'
+          : 'Level 3 can decide Level 1 and Level 2 leave. Level 3 leave is visible to Level 4 only.',
       style: const TextStyle(color: AppColors.white, fontSize: 11),
     ),
   );
@@ -371,13 +371,7 @@ class _PreviewNotice extends StatelessWidget {
   );
 }
 
-String _roleLabel(UserRole role) => switch (role) {
-  UserRole.employee || UserRole.manager => 'Employee',
-  UserRole.administrator => 'Tentative Sheet Admin',
-  UserRole.gmAdministrator => 'GM Admin',
-  UserRole.ceoSuperAdmin => 'CEO',
-  UserRole.storeKeeper => 'Store Keeper',
-};
+String _roleLabel(UserRole role) => role.levelLabel;
 
 String _date(DateTime date) =>
     '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';

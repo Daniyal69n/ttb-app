@@ -85,10 +85,10 @@ class ExpenseSettlementPdf {
                 pw.SizedBox(height: 8),
                 pw.Center(
                   child: pw.Text(
-                    'Electronically generated. ISO 45001:2018',
+                    'ELECTRONICALLY GENERATED',
                     style: pw.TextStyle(
                       fontSize: 9,
-                      fontStyle: pw.FontStyle.italic,
+                      fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                 ),
@@ -142,10 +142,6 @@ class ExpenseSettlementPdf {
             style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
           ),
           pw.Text('Revision # 00', style: const pw.TextStyle(fontSize: 9)),
-          pw.Text(
-            'ISO 45001:2018',
-            style: const pw.TextStyle(fontSize: 8),
-          ),
         ],
       ),
     ],
@@ -327,12 +323,12 @@ class ExpenseSettlementPdf {
         pw.TableRow(
           children: [
             cell('Position', bold: true),
-            cell(claim.employeeRole ?? ''),
+            cell(claim.employeeRole == null ? '' : _printPosition(claim.employeeRole!)),
             cell(''),
-            cell(approved ? claim.approverRole ?? '' : ''),
+            cell(approved ? _printPosition(claim.approverRole ?? '') : ''),
             cell(
               claim.status == ExpenseClaimStatus.paid
-                  ? claim.paidByRole ?? ''
+                  ? _printPosition(claim.paidByRole ?? '')
                   : '',
             ),
           ],
@@ -350,19 +346,6 @@ class ExpenseSettlementPdf {
             cell(
               claim.status == ExpenseClaimStatus.paid && claim.paidAt != null
                   ? _date(claim.paidAt!)
-                  : '',
-            ),
-          ],
-        ),
-        pw.TableRow(
-          children: [
-            cell('Signature/Stamp', bold: true),
-            cell('Electronically generated'),
-            cell(''),
-            cell(approved ? 'Electronically generated' : ''),
-            cell(
-              claim.status == ExpenseClaimStatus.paid
-                  ? 'Electronically generated'
                   : '',
             ),
           ],
@@ -399,6 +382,15 @@ class ExpenseSettlementPdf {
       ),
     ),
   );
+
+  String _printPosition(String role) => switch (role) {
+    'CEO Super Admin' => 'Director',
+    'GM Admin' => 'GM',
+    'Tentative Sheet Admin' => 'Tentative',
+    'Store Keeper' => 'Store',
+    'Employee' => 'Employee',
+    _ => role,
+  };
 
   String _balance(ExpenseClaim claim) {
     final difference = claim.advanceApplied - claim.amount;

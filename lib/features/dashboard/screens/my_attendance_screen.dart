@@ -531,7 +531,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
             title: const Text('Late check-in'),
             content: Text(
               standby
-                  ? 'Standby check-in is 9:00 AM to 6:00 PM. Outside those hours this check-in needs GM or CEO approval.'
+                  ? 'Standby check-in is 9:00 AM to 6:00 PM. Outside those hours this check-in needs Level 3 or Level 4 approval.'
                   : 'Attendance check-in is 9:00 AM to 11:00 AM. After 11:00 AM this check-in needs GM, Admin, or Director approval.',
             ),
             actions: [

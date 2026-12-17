@@ -276,7 +276,7 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
               ],
               Text(
                 'Name, employee ID, email, department, position, and contact details '
-                'are saved to your account. Your access role is managed by the CEO.',
+                'are saved to your account. Your access level is managed by Level 4.',
                 style: TextStyle(
                   color: AppColors.white.withValues(alpha: 0.5),
                   fontSize: 11,
@@ -802,14 +802,7 @@ class _ProfileDraft {
   final String emergencyContactPhone;
 }
 
-String _roleLabel(UserRole role) => switch (role) {
-  UserRole.employee => 'Employee',
-  UserRole.manager => 'Manager',
-  UserRole.administrator => 'Tentative Sheet Admin',
-  UserRole.gmAdministrator => 'GM Admin',
-  UserRole.ceoSuperAdmin => 'CEO Super Admin',
-  UserRole.storeKeeper => 'Store Keeper',
-};
+String _roleLabel(UserRole role) => role.levelLabel;
 
 String _formatDate(DateTime? date) {
   if (date == null) return 'Not provided';

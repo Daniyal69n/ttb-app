@@ -565,7 +565,7 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
                   const NavigationDestination(
                     icon: Icon(Icons.admin_panel_settings_outlined),
                     selectedIcon: Icon(Icons.admin_panel_settings),
-                    label: 'GM',
+                    label: 'Level 3',
                   ),
                 if (widget.session.user.role == UserRole.storeKeeper)
                   const NavigationDestination(

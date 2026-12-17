@@ -116,7 +116,7 @@ void main() {
     await _openRoute(tester, AppRoutes.employeeDashboard, UserRole.employee);
 
     expect(find.text('GM Admin Dashboard'), findsNothing);
-    expect(find.text('CEO CONTROL CENTER'), findsNothing);
+    expect(find.text('LEVEL 4 CONTROL CENTER'), findsNothing);
     expect(find.textContaining('ocation'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
@@ -133,7 +133,7 @@ void main() {
       UserRole.gmAdministrator,
     );
 
-    expect(find.text('GM Admin Dashboard'), findsOneWidget);
+    expect(find.text('Level 3'), findsOneWidget);
     expect(find.text('Tentative Sheet Management'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -153,8 +153,8 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
 
-    expect(find.text('CEO Super Admin'), findsOneWidget);
-    expect(find.text('CEO CONTROL CENTER'), findsOneWidget);
+    expect(find.text('Level 4'), findsWidgets);
+    expect(find.text('LEVEL 4 CONTROL CENTER'), findsOneWidget);
     expect(find.text('GM Admin Dashboard'), findsNothing);
     expect(find.text('Tentative Sheet Management'), findsNothing);
     expect(find.text('Salary & Payroll'), findsOneWidget);
@@ -176,7 +176,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('CEO CONTROL CENTER'), findsNothing);
+    expect(find.text('LEVEL 4 CONTROL CENTER'), findsNothing);
     expect(find.text('Employee ID or Email Address'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

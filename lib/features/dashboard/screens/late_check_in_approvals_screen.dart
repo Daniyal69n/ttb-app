@@ -111,7 +111,7 @@ class _LateCheckInApprovalsScreenState extends State<LateCheckInApprovalsScreen>
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'GM or CEO access is required.',
+            'Level 3 or Level 4 access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),
@@ -180,7 +180,7 @@ class _LateCheckInApprovalsScreenState extends State<LateCheckInApprovalsScreen>
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  'GM and CEO can approve these. Check-in after 11:00 AM.',
+                  'Level 3 and Level 4 can approve these. Check-in after 11:00 AM.',
                   style: TextStyle(
                     color: AppColors.white.withValues(alpha: 0.62),
                   ),

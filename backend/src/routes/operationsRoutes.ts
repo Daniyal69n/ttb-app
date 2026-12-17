@@ -1592,22 +1592,76 @@ operationsRoutes.get("/exports/attendance-sheet", requireAuth, requireRoles("CEO
   return res.send(file);
 });
 
-operationsRoutes.get("/exports/records", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (_req, res) => {
+operationsRoutes.get("/exports/records", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (req, res) => {
+  const allowed = new Set(["all", "accounts", "attendance", "leave", "expenses", "inventory"]);
+  const kind = typeof req.query.kind === "string" && allowed.has(req.query.kind)
+    ? req.query.kind
+    : "all";
+  const dateKey = /^\d{4}-\d{2}-\d{2}$/;
+  const from = typeof req.query.from === "string" && dateKey.test(req.query.from) ? req.query.from : "";
+  const to = typeof req.query.to === "string" && dateKey.test(req.query.to) ? req.query.to : "";
+  if (!from || !to || from > to) {
+    return fail(res, 400, "Choose a start date and an end date", "VALIDATION_ERROR");
+  }
+  const dated = { $gte: from, $lte: to };
+  const want = (name: string) => kind === "all" || kind === name;
   const [users, attendance, leaves, expenses, inventory] = await Promise.all([
-    User.find({ role: { $ne: "CEO Super Admin" } }).select("employeeId fullName email phone role status").sort({ employeeId: 1 }).lean(),
-    AttendanceDay.find().select("date status totalWorkingMinutes").sort({ date: -1 }).limit(2000).populate("user", "fullName employeeId").lean(),
-    LeaveApplication.find().select("category fromDate toDate status").sort({ createdAt: -1 }).limit(2000).populate("user", "fullName employeeId").lean(),
-    Expense.find().select("expenseType category amount expenseDate approvalStatus advanceApplied").sort({ createdAt: -1 }).limit(2000).populate("employee", "fullName employeeId").lean(),
-    InventoryItem.find().select("name usableStock damagedStock lostStock").sort({ name: 1 }).lean(),
+    want("accounts")
+      ? User.find({ role: { $ne: "CEO Super Admin" } }).select("employeeId fullName email phone role status").sort({ employeeId: 1 }).lean()
+      : Promise.resolve([]),
+    want("attendance")
+      ? AttendanceDay.find({ date: dated })
+          .select("date status totalWorkingMinutes")
+          .sort({ date: -1 })
+          .limit(10000)
+          .populate("user", "fullName employeeId")
+          .lean()
+      : Promise.resolve([]),
+    want("leave")
+      ? LeaveApplication.find({
+          fromDate: { $lte: to },
+          $or: [
+            { toDate: { $gte: from } },
+            { toDate: { $in: [null, ""] } },
+            { toDate: { $exists: false } },
+          ],
+        })
+          .select("category fromDate toDate status")
+          .sort({ createdAt: -1 })
+          .limit(10000)
+          .populate("user", "fullName employeeId")
+          .lean()
+      : Promise.resolve([]),
+    want("expenses")
+      ? Expense.find({ expenseDate: dated })
+          .select("expenseType category amount expenseDate approvalStatus advanceApplied")
+          .sort({ createdAt: -1 })
+          .limit(10000)
+          .populate("employee", "fullName employeeId")
+          .lean()
+      : Promise.resolve([]),
+    want("inventory")
+      ? InventoryItem.find().select("name usableStock damagedStock lostStock").sort({ name: 1 }).lean()
+      : Promise.resolve([]),
   ]);
   const workbook = new ExcelJS.Workbook();
-  addSheet(workbook, "Accounts", [["Employee ID", "Name", "Email", "Phone", "Role", "Status"], ...users.map((user) => [user.employeeId || "", user.fullName, user.email, user.phone, user.role, user.status])]);
-  addSheet(workbook, "Attendance", [["Employee ID", "Name", "Date", "Status", "Minutes"], ...attendance.map((day) => [day.user?.employeeId || "", day.user?.fullName || "", day.date, day.status, day.totalWorkingMinutes || 0])]);
-  addSheet(workbook, "Leave", [["Employee ID", "Name", "Type", "From", "To", "Status"], ...leaves.map((leave) => [leave.user?.employeeId || "", leave.user?.fullName || "", leave.category, leave.fromDate, leave.toDate || "", leave.status])]);
-  addSheet(workbook, "Expenses", [["Employee ID", "Name", "Type", "Category", "Amount", "Advance deducted", "Date", "Status"], ...expenses.map((expense) => [expense.employee?.employeeId || "", expense.employee?.fullName || "", expense.expenseType, expense.category, expense.amount, expense.advanceApplied || 0, expense.expenseDate, expense.approvalStatus])]);
-  addSheet(workbook, "Inventory", [["Item", "Usable", "Damaged", "Lost"], ...inventory.map((item) => [item.name, item.usableStock, item.damagedStock, item.lostStock])]);
+  if (want("accounts")) {
+    addSheet(workbook, "Accounts", [["Employee ID", "Name", "Email", "Phone", "Role", "Status"], ...users.map((user) => [user.employeeId || "", user.fullName, user.email, user.phone, user.role, user.status])]);
+  }
+  if (want("attendance")) {
+    addSheet(workbook, "Attendance", [["Employee ID", "Name", "Date", "Status", "Minutes"], ...attendance.map((day) => [day.user?.employeeId || "", day.user?.fullName || "", day.date, day.status, day.totalWorkingMinutes || 0])]);
+  }
+  if (want("leave")) {
+    addSheet(workbook, "Leave", [["Employee ID", "Name", "Type", "From", "To", "Status"], ...leaves.map((leave) => [leave.user?.employeeId || "", leave.user?.fullName || "", leave.category, leave.fromDate, leave.toDate || "", leave.status])]);
+  }
+  if (want("expenses")) {
+    addSheet(workbook, "Expenses", [["Employee ID", "Name", "Type", "Category", "Amount", "Advance deducted", "Date", "Status"], ...expenses.map((expense) => [expense.employee?.employeeId || "", expense.employee?.fullName || "", expense.expenseType, expense.category, expense.amount, expense.advanceApplied || 0, expense.expenseDate, expense.approvalStatus])]);
+  }
+  if (want("inventory")) {
+    addSheet(workbook, "Inventory", [["Item", "Usable", "Damaged", "Lost"], ...inventory.map((item) => [item.name, item.usableStock, item.damagedStock, item.lostStock])]);
+  }
   const file = Buffer.from(await workbook.xlsx.writeBuffer());
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  res.setHeader("Content-Disposition", "attachment; filename=ttb-opsdesk-records.xlsx");
+  res.setHeader("Content-Disposition", `attachment; filename=ttb-${kind}-records.xlsx`);
   return res.send(file);
 });

@@ -82,7 +82,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Store Keeper Dashboard'), findsOneWidget);
+    expect(find.text('Level 2 Store'), findsOneWidget);
     expect(find.text('Attendance Review'), findsNothing);
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();

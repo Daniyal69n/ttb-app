@@ -60,7 +60,7 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
   ) async {
     if (profile.role == UserRole.ceoSuperAdmin) {
       throw const SecurityApprovalException(
-        'CEO accounts can only be created through secure initial setup.',
+        'Level 4 accounts can only be created through secure initial setup.',
       );
     }
     if (!_eligibleStaffRoles.contains(profile.role) &&
@@ -316,7 +316,7 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
   }) async {
     if (actor.role != UserRole.ceoSuperAdmin) {
       throw const SecurityApprovalException(
-        'Only the CEO can remove an active CEO device.',
+        'Only Level 4 can remove an active Level 4 device.',
       );
     }
     final device = _firstOrNull(
@@ -340,7 +340,7 @@ class PreviewSecurityApprovalService implements SecurityApprovalService {
       role: actor.role,
       action: 'device_revoked',
       actor: actor.displayName ?? actor.email,
-      details: 'Preview device ${device.registrationId} removed by the CEO.',
+      details: 'Preview device ${device.registrationId} removed by Level 4.',
       timestamp: DateTime.now(),
     );
   }

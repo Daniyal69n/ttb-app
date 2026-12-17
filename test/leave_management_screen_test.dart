@@ -356,7 +356,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('CEO Leave Policy'), findsOneWidget);
+    expect(find.text('Level 4 Leave Policy'), findsOneWidget);
   });
 
   testWidgets('configured service receives confirmed valid leave draft', (
@@ -442,7 +442,7 @@ void main() {
     expect(find.text('Policy'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Policy'));
     await tester.pumpAndSettle();
-    expect(find.text('CEO Leave Policy'), findsOneWidget);
+    expect(find.text('Level 4 Leave Policy'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).at(0), '12');
     await tester.enterText(find.byType(TextFormField).at(1), '10');

@@ -31,7 +31,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'CEO Super Admin access is required.',
+            'Level 4 access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),
@@ -43,7 +43,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
       child: Scaffold(
       backgroundColor: AppColors.black,
       appBar: AppBar(
-        title: const Text('CEO Super Admin'),
+        title: const Text('Level 4'),
         backgroundColor: AppColors.darkSurface,
         actions: [
           NotificationBellButton(
@@ -64,7 +64,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
         padding: const EdgeInsets.all(18),
         children: [
           Text(
-            'Welcome, ${session.user.displayName ?? 'CEO'}',
+            'Welcome, ${session.user.displayName ?? 'Level 4'}',
             style: const TextStyle(
               color: AppColors.white,
               fontSize: 23,
@@ -80,7 +80,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
           const _BackendStatusCard(),
           const SizedBox(height: 22),
           const Text(
-            'CEO CONTROL CENTER',
+            'LEVEL 4 CONTROL CENTER',
             style: TextStyle(
               color: AppColors.primaryPurple,
               fontSize: 12,
@@ -94,7 +94,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
             title: 'Extra Duties',
             subtitle: 'Give store, sheet, leave, or HSSE duty to anyone',
             detail:
-                'The person keeps their role. Use this when a GM, sheet admin, or store keeper is absent.',
+                'The person keeps their level. Use this when a Level 3 or Level 2 person is absent.',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => DutyGrantsScreen(session: session),
@@ -140,7 +140,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
             icon: Icons.schedule_outlined,
             title: 'Late Check-in Approvals',
             subtitle: 'Approve or reject check-ins after 11:00 AM',
-            detail: 'GM and CEO can decide pending late check-ins.',
+            detail: 'Level 3 and Level 4 can decide pending late check-ins.',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => LateCheckInApprovalsScreen(session: session),
@@ -157,8 +157,8 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
           _CeoModuleCard(
             icon: Icons.table_view_outlined,
             title: 'Download Records',
-            subtitle: 'Excel file of accounts, attendance, leave, expenses, and inventory',
-            detail: 'Open the file in Excel or Word.',
+            subtitle: 'Choose the records and the dates, then save the Excel file',
+            detail: 'All records, leave, attendance, expenses, accounts, or inventory.',
             onTap: () => downloadCompanyRecords(context),
           ),
           _CeoModuleCard(
@@ -231,7 +231,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
             icon: Icons.admin_panel_settings_outlined,
             title: 'Create Operations Account',
             subtitle:
-                'Provision a GM Admin, Tentative Sheet Admin, or Store Keeper',
+                'Create a Level 3 or Level 2 account',
             detail: 'Create a real server-managed role account.',
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -489,7 +489,7 @@ class _AuthorityHierarchyCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'ROLE HIERARCHY',
+            'AUTHORITY LEVELS',
             style: TextStyle(
               color: AppColors.white,
               fontWeight: FontWeight.w700,
@@ -497,14 +497,19 @@ class _AuthorityHierarchyCard extends StatelessWidget {
             ),
           ),
           SizedBox(height: 12),
-          _RoleLine(label: 'CEO Super Admin', description: 'Highest authority'),
-          _RoleLine(label: 'GM Admin', description: 'Attendance and leave'),
-          _RoleLine(label: 'Store Keeper', description: 'Store operations'),
           _RoleLine(
-            label: 'Tentative Sheet Admin',
-            description: 'Tentative Sheet management',
+            label: 'Level 4',
+            description: 'High. All records and data',
           ),
-          _RoleLine(label: 'Employee', description: 'Employee application'),
+          _RoleLine(
+            label: 'Level 3',
+            description: 'Moderate',
+          ),
+          _RoleLine(
+            label: 'Level 2',
+            description: 'Medium. Assigned duties: HSSE, Store, Tentative',
+          ),
+          _RoleLine(label: 'Level 1', description: 'Low. Employee access only'),
         ],
       ),
     ),

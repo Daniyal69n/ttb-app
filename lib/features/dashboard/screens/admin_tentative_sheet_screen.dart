@@ -207,7 +207,7 @@ class TentativeSheetManagementScreen extends StatelessWidget {
         session.user.role != UserRole.ceoSuperAdmin &&
         !session.user.authorities.contains('tentativeSheet')) {
       return const Scaffold(
-        body: Center(child: Text('Tentative Sheet Admin access is required.')),
+        body: Center(child: Text('Level 2 access is required.')),
       );
     }
     return Scaffold(

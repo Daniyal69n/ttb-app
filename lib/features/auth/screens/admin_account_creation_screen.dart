@@ -79,7 +79,8 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
       if (!mounted) return;
       setState(() {
         _success = true;
-        _message = '$_role account created. Its first device needs CEO approval.';
+        _message =
+            '${_role == 'GM Admin' ? 'Level 3' : 'Level 2'} account created. Its first device needs Level 4 approval.';
         _name.clear();
         _email.clear();
         _phone.clear();
@@ -112,7 +113,7 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
         padding: const EdgeInsets.all(20),
         children: [
           const Text(
-            'Create GM Admin, Tentative Sheet Admin, or Store Keeper accounts. A profile photo is required for every person.',
+            'Create a Level 3 or Level 2 account. A profile photo is required for every person.',
             style: TextStyle(color: AppColors.white),
           ),
           const SizedBox(height: 18),
@@ -120,9 +121,15 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
             initialValue: _role,
             decoration: const InputDecoration(labelText: 'Role'),
             items: const [
-              DropdownMenuItem(value: 'GM Admin', child: Text('GM Admin')),
-              DropdownMenuItem(value: 'Tentative Sheet Admin', child: Text('Tentative Sheet Admin')),
-              DropdownMenuItem(value: 'Store Keeper', child: Text('Store Keeper')),
+              DropdownMenuItem(value: 'GM Admin', child: Text('Level 3')),
+              DropdownMenuItem(
+                value: 'Tentative Sheet Admin',
+                child: Text('Level 2 · Tentative'),
+              ),
+              DropdownMenuItem(
+                value: 'Store Keeper',
+                child: Text('Level 2 · Store'),
+              ),
             ],
             onChanged: _saving ? null : (value) => setState(() => _role = value!),
           ),
