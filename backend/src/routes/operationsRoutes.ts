@@ -799,8 +799,8 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
   if (data.category === "CL" && leaveSpan > 4 && !data.executiveExtension) {
     return fail(res, 400, "Casual leave cannot exceed 4 calendar days, including Sundays and gazetted holidays. A longer extension needs GM, Admin, or Director approval.", "LEAVE_EXTENSION_APPROVAL_REQUIRED");
   }
-  if (data.category === "SL" && leaveSpan > 4 && !data.doctorAttachment) {
-    return fail(res, 400, "Sick leave longer than 4 days requires a doctor attachment and GM, Admin, or Director approval.", "DOCTOR_ATTACHMENT_REQUIRED");
+  if (data.category === "SL" && leaveSpan > 4) {
+    return fail(res, 400, "Sick leave cannot be more than 4 calendar days.", "LEAVE_DURATION_EXCEEDED");
   }
   if (!["CL", "SL", "STL"].includes(data.category) && leaveSpan > 5) {
     return fail(res, 400, "Continuous leave cannot exceed 5 calendar days", "LEAVE_DURATION_EXCEEDED");
@@ -1429,7 +1429,10 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
   } catch {
     return fail(res, 503, "Receipt upload is unavailable.", "SERVICE_UNAVAILABLE");
   }
-  const advanceApplied = Math.min(parsed.data.advanceAmount ?? 0, parsed.data.amount);
+  if ((parsed.data.advanceAmount ?? 0) > parsed.data.amount) {
+    return fail(res, 400, "The company advance cannot be more than the expense total.", "VALIDATION_ERROR");
+  }
+  const advanceApplied = parsed.data.advanceAmount ?? 0;
   const expense = await Expense.create({
     employee: req.auth!.userId, amount: parsed.data.amount, expenseType: parsed.data.expenseType,
     category: parsed.data.category,

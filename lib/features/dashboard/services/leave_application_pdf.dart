@@ -191,7 +191,7 @@ class LeaveApplicationPdf {
             pw.SizedBox(height: 14),
             pw.Center(
               child: pw.Text(
-                'ELECTRONICALLY GENERATED',
+                'This document is electronically generated. Manual signature is not required.',
                 style: pw.TextStyle(
                   fontSize: 10,
                   fontWeight: pw.FontWeight.bold,

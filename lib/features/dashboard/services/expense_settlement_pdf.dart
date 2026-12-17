@@ -85,7 +85,7 @@ class ExpenseSettlementPdf {
                 pw.SizedBox(height: 8),
                 pw.Center(
                   child: pw.Text(
-                    'ELECTRONICALLY GENERATED',
+                    'This document is electronically generated. Manual signature is not required.',
                     style: pw.TextStyle(
                       fontSize: 9,
                       fontWeight: pw.FontWeight.bold,

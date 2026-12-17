@@ -1786,7 +1786,7 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     final lastDate = DateTime(now.year + 5, 12, 31);
     final safeInitial = initial.isBefore(first) ? first : initial;
     final DateTime? selected;
-    if (_type == LeaveType.casual) {
+    if (_type == LeaveType.casual || _type == LeaveType.sick) {
       selected = await showDialog<DateTime>(
         context: context,
         builder: (dialogContext) => _CasualLeaveDatePicker(
@@ -1820,14 +1820,14 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     } else {
       nextTo = picked;
     }
-    if (_type == LeaveType.casual &&
+    if ((_type == LeaveType.casual || _type == LeaveType.sick) &&
         nextFrom != null &&
-        nextTo != null &&
         !nextTo.isBefore(nextFrom) &&
         _calendarDayCount(nextFrom, nextTo) > 4) {
       setState(
-        () => _error =
-            'You can select only 4 days. Casual leave cannot be more than 4 calendar days, including Sundays and gazetted holidays.',
+        () => _error = _type == LeaveType.sick
+            ? 'You can select only 4 days. Sick leave cannot be more than 4 calendar days.'
+            : 'You can select only 4 days. Casual leave cannot be more than 4 calendar days, including Sundays and gazetted holidays.',
       );
       return;
     }
@@ -1953,10 +1953,8 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       }
     } else if (_dates.isEmpty || _totalDays <= 0) {
       return 'Select at least one leave day.';
-    } else if (_type == LeaveType.sick &&
-        _dates.length > 4 &&
-        _doctorBytes == null) {
-      return 'Sick leave longer than 4 days needs a doctor attachment.';
+    } else if (_type == LeaveType.sick && _dates.length > 4) {
+      return 'Sick leave cannot be more than 4 calendar days.';
     } else if (_type != LeaveType.casual &&
         _type != LeaveType.sick &&
         _dates.length > 5) {
@@ -1981,7 +1979,14 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
         requestYears.length == 1 &&
         requestYears.single == _year &&
         _totalDays > _balance!.availableDays) {
-      return 'Requested days exceed the available ${_type.label.toLowerCase()} balance.';
+      final left = _balance!.availableDays;
+      final leftLabel = left == left.roundToDouble()
+          ? left.toStringAsFixed(0)
+          : left.toStringAsFixed(1);
+      final asked = _totalDays == _totalDays.roundToDouble()
+          ? _totalDays.toStringAsFixed(0)
+          : _totalDays.toStringAsFixed(1);
+      return 'You have $leftLabel ${_type.label.toLowerCase()} days left. This request is $asked days.';
     }
     final conflict = _leaveConflict();
     if (conflict != null) return conflict;
@@ -2187,7 +2192,7 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                           ),
                         ],
                       ),
-                    if (_type == LeaveType.casual)
+                    if (_type == LeaveType.casual || _type == LeaveType.sick)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(
@@ -2203,10 +2208,7 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                       OutlinedButton.icon(
                         onPressed: _pickDoctorNote,
                         icon: const Icon(Icons.attach_file_rounded),
-                        label: Text(
-                          _doctorName ??
-                              'Attach doctor note (required after 4 days)',
-                        ),
+                        label: Text(_doctorName ?? 'Attach doctor note (optional)'),
                       ),
                     ],
                     if (_type == LeaveType.shortTime) ...[

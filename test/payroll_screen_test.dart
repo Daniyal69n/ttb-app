@@ -184,60 +184,23 @@ void main() {
     expect(find.text('PKR 30000.00'), findsNothing);
   });
 
-  testWidgets('CEO half-day authorization is sent to payroll service', (
+  testWidgets('annual report tab does not show half-day or holiday editing', (
     tester,
   ) async {
-    final service = _FakePayrollService();
     await tester.pumpWidget(
       MaterialApp(
         home: CeoPayrollScreen(
           session: _session(UserRole.ceoSuperAdmin),
-          service: service,
+          service: _FakePayrollService(),
         ),
       ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Annual report'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('half-day-verification-reason')),
-      'Reviewed attendance sessions',
-    );
-    await tester.tap(find.text('Authorize half-day'));
-    await tester.pumpAndSettle();
 
-    expect(service.authorizedEmployeeId, 'employee-mongo-id');
-    expect(service.halfDayReason, 'Reviewed attendance sessions');
-  });
-
-  testWidgets('CEO can save categorized holiday dates', (tester) async {
-    final service = _FakePayrollService();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: CeoPayrollScreen(
-          session: _session(UserRole.ceoSuperAdmin),
-          service: service,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Annual report'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('company-holiday-dates')),
-      '2026-01-05',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey('gazetted-holiday-dates')),
-      '2026-02-05',
-    );
-    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Save holiday calendar'));
-    await tester.tap(find.text('Save holiday calendar'));
-    await tester.pumpAndSettle();
-
-    expect(service.savedCompanyHolidays, ['2026-01-05']);
-    expect(service.savedGazettedHolidays, ['2026-02-05']);
+    expect(find.text('Annual employee report'), findsOneWidget);
+    expect(find.text('Authorize half-day'), findsNothing);
+    expect(find.text('Holiday calendar'), findsNothing);
   });
 }

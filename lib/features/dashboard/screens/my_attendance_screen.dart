@@ -2927,7 +2927,13 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                     ],
                   ),
                 ),
-                if (_advance > 0) ...[
+                if (_advance > _total) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'The company advance cannot be more than the expense total. This expense cannot be submitted.',
+                    style: TextStyle(color: Color(0xFFFF8D8D), fontSize: 12),
+                  ),
+                ] else if (_advance > 0) ...[
                   const SizedBox(height: 8),
                   Text(
                     'Advance PKR ${_advance.toStringAsFixed(2)} · payable PKR '
@@ -2968,7 +2974,9 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
               ],
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: _noExpenses || _isSubmitting ? null : _submitExpense,
+                onPressed: _noExpenses || _isSubmitting || _advance > _total
+                    ? null
+                    : _submitExpense,
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primaryPurple,
                   padding: const EdgeInsets.symmetric(vertical: 14),

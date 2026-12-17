@@ -35,16 +35,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
   AnnualPayrollReport? _annualReport;
   bool _loading = true;
   bool _calculating = false;
-  bool _authorizingHalfDay = false;
   String? _error;
-  String? _halfDayEmployeeId;
-  DateTime _halfDayDate = DateTime.now();
-  final TextEditingController _halfDayReasonController =
-      TextEditingController();
-  final TextEditingController _companyHolidayController =
-      TextEditingController();
-  final TextEditingController _gazettedHolidayController =
-      TextEditingController();
 
   @override
   void initState() {
@@ -63,7 +54,6 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
       if (!mounted) return;
       setState(() {
         _employees = employees;
-        _halfDayEmployeeId ??= employees.isEmpty ? null : employees.first.id;
         _payroll = payroll;
       });
     } on ApiException catch (error) {
@@ -80,16 +70,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
     });
     try {
       final report = await _service.getAnnualReport(_annualYear);
-      final holidays = await _service.getHolidayCalendar();
-      if (mounted) {
-        setState(() {
-          _annualReport = report;
-          _companyHolidayController.text = holidays.companyHolidays.join('\n');
-          _gazettedHolidayController.text = holidays.gazettedHolidays.join(
-            '\n',
-          );
-        });
-      }
+      if (mounted) setState(() => _annualReport = report);
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } finally {
@@ -125,88 +106,6 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
     } finally {
       if (mounted) setState(() => _calculating = false);
     }
-  }
-
-  Future<void> _authorizeHalfDay() async {
-    final employeeId = _halfDayEmployeeId;
-    final reason = _halfDayReasonController.text.trim();
-    if (employeeId == null || reason.isEmpty) {
-      _message(
-        'Select an employee and enter the authorization reason.',
-        isError: true,
-      );
-      return;
-    }
-    setState(() => _authorizingHalfDay = true);
-    try {
-      await _service.authorizeHalfDay(
-        employeeId: employeeId,
-        date: _halfDayDate,
-        reason: reason,
-      );
-      _halfDayReasonController.clear();
-      await _loadAnnualReport();
-      if (mounted) _message('Verified half-day authorization recorded.');
-    } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } finally {
-      if (mounted) setState(() => _authorizingHalfDay = false);
-    }
-  }
-
-  Future<void> _saveHolidayCalendar() async {
-    final companyHolidays = _holidayDates(_companyHolidayController);
-    final gazettedHolidays = _holidayDates(_gazettedHolidayController);
-    final allDates = [...companyHolidays, ...gazettedHolidays];
-    if (allDates.length > 500 ||
-        allDates.any((date) => !_isValidDateKey(date)) ||
-        companyHolidays.toSet().length != companyHolidays.length ||
-        gazettedHolidays.toSet().length != gazettedHolidays.length ||
-        companyHolidays.any(gazettedHolidays.toSet().contains)) {
-      _message(
-        'Use unique valid YYYY-MM-DD dates in one holiday category only.',
-        isError: true,
-      );
-      return;
-    }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      await _service.saveHolidayCalendar(
-        companyHolidays: companyHolidays,
-        gazettedHolidays: gazettedHolidays,
-      );
-      await _loadAnnualReport();
-      if (mounted) _message('Holiday calendar saved.');
-    } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  List<String> _holidayDates(TextEditingController controller) => controller
-      .text
-      .split(RegExp(r'[\r\n,]+'))
-      .map((date) => date.trim())
-      .where((date) => date.isNotEmpty)
-      .toList(growable: false);
-
-  bool _isValidDateKey(String value) {
-    final date = DateTime.tryParse(value);
-    return RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value) &&
-        date != null &&
-        date.toIso8601String().substring(0, 10) == value;
-  }
-
-  @override
-  void dispose() {
-    _halfDayReasonController.dispose();
-    _companyHolidayController.dispose();
-    _gazettedHolidayController.dispose();
-    super.dispose();
   }
 
   Future<void> _approve(PayrollRecord record) async {
@@ -995,123 +894,6 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
             label: const Text('Load annual report'),
           ),
           const SizedBox(height: 12),
-          Card(
-            color: AppColors.darkSurface,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Authorize verified half-day',
-                    style: TextStyle(
-                      color: AppColors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButton<String?>(
-                    value: _halfDayEmployeeId,
-                    isExpanded: true,
-                    hint: const Text('Select employee'),
-                    items: [
-                      for (final employee in _employees)
-                        DropdownMenuItem<String?>(
-                          value: employee.id,
-                          child: Text(employee.name),
-                        ),
-                    ],
-                    onChanged: _authorizingHalfDay
-                        ? null
-                        : (value) => setState(() => _halfDayEmployeeId = value),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _authorizingHalfDay
-                        ? null
-                        : () async {
-                            final now = DateTime.now();
-                            final today = DateTime(now.year, now.month, now.day);
-                            final selected = await showDatePicker(
-                              context: context,
-                              initialDate: today,
-                              firstDate: DateTime(2000),
-                              lastDate: today,
-                              currentDate: today,
-                            );
-                            if (selected != null) {
-                              setState(() => _halfDayDate = selected);
-                            }
-                          },
-                    icon: const Icon(Icons.calendar_today_outlined),
-                    label: Text('Date ${_dateLabel(_halfDayDate)}'),
-                  ),
-                  TextField(
-                    key: const ValueKey('half-day-verification-reason'),
-                    controller: _halfDayReasonController,
-                    maxLength: 500,
-                    decoration: const InputDecoration(
-                      labelText: 'Verification reason',
-                    ),
-                  ),
-                  FilledButton(
-                    onPressed: _authorizingHalfDay || _employees.isEmpty
-                        ? null
-                        : _authorizeHalfDay,
-                    child: Text(
-                      _authorizingHalfDay
-                          ? 'Authorizing…'
-                          : 'Authorize half-day',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            color: AppColors.darkSurface,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Holiday calendar',
-                    style: TextStyle(
-                      color: AppColors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    key: const ValueKey('company-holiday-dates'),
-                    controller: _companyHolidayController,
-                    minLines: 2,
-                    maxLines: 6,
-                    decoration: const InputDecoration(
-                      labelText: 'Company holidays',
-                      hintText: 'YYYY-MM-DD, one date per line',
-                    ),
-                  ),
-                  TextField(
-                    key: const ValueKey('gazetted-holiday-dates'),
-                    controller: _gazettedHolidayController,
-                    minLines: 2,
-                    maxLines: 6,
-                    decoration: const InputDecoration(
-                      labelText: 'Gazetted holidays',
-                      hintText: 'YYYY-MM-DD, one date per line',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: _loading ? null : _saveHolidayCalendar,
-                    child: const Text('Save holiday calendar'),
-                  ),
-                ],
-              ),
-            ),
-          ),
           if (_error != null) _InlineError(message: _error!),
           if (report != null) ...[
             const SizedBox(height: 10),
