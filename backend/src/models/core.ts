@@ -31,7 +31,7 @@ const userSchema = new Schema({
   fcmTokens: { type: [String], default: [] },
   grantedAuthorities: {
     type: [String],
-    enum: ["store", "tentativeSheet", "leaveApproval", "hsse"],
+    enum: ["store", "tentativeSheet", "leaveApproval", "hsse", "expenseControl"],
     default: [],
   },
 }, { timestamps: true });
@@ -193,7 +193,7 @@ export const InventoryItem = mongoose.models.InventoryItem || mongoose.model("In
 export const StockTransaction = mongoose.models.StockTransaction || mongoose.model("StockTransaction", new Schema({
   item: ref("InventoryItem"),
   quantity: { type: Number, required: true, min: 1 },
-  type: { type: String, enum: ["Stock In", "Stock Out", "Issue", "Return", "Damage", "Lost"], required: true, index: true },
+  type: { type: String, enum: ["Stock In", "Stock Out", "Issue", "Return", "Damage", "Lost", "In Use"], required: true, index: true },
   employee: { type: Schema.Types.ObjectId, ref: "User" },
   recordedBy: ref("User"),
   recordedByRole: { type: String, required: true },
@@ -217,7 +217,7 @@ export const ItemIssue = mongoose.models.ItemIssue || mongoose.model("ItemIssue"
 export const ItemReturn = mongoose.models.ItemReturn || mongoose.model("ItemReturn", new Schema({
   issue: ref("ItemIssue"),
   quantity: { type: Number, required: true, min: 1 },
-  condition: { type: String, enum: ["Good", "Damaged", "Lost"], default: "Good" },
+  condition: { type: String, enum: ["Good", "Returned", "Damaged", "Lost", "InUse"], default: "Returned" },
   receivedBy: ref("User"),
   notes: String,
 }, { timestamps: true }));

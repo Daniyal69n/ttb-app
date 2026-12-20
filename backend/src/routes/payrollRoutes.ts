@@ -117,6 +117,8 @@ function payrollDto(record: Record<string, any>) {
       employee?._id?.toString() ??
       record.employee?.toString(),
     employeeName: employee?.fullName ?? "Unknown employee",
+    department: employee?.profile?.department || "",
+    jobTitle: employee?.profile?.jobTitle || "",
     monthlySalary: record.monthlySalary,
     perDaySalary: record.perDaySalary,
     lwpDays: record.lwpDays,
@@ -148,7 +150,7 @@ async function monthlySummary(period: string) {
   const employeeIds = employees.map((employee) => employee._id);
   const [records, salaryRecords] = await Promise.all([
     Payroll.find({ period })
-      .populate("employee", "fullName employeeId")
+      .populate("employee", "fullName employeeId profile.department profile.jobTitle")
       .sort({ createdAt: 1 })
       .lean(),
     SalaryRecord.find({

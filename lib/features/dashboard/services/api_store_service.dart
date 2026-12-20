@@ -8,6 +8,7 @@ class StoreInventoryItem {
     required this.usableStock,
     required this.damagedStock,
     required this.lostStock,
+    this.inUseStock = 0,
   });
 
   final String id;
@@ -16,6 +17,7 @@ class StoreInventoryItem {
   final int usableStock;
   final int damagedStock;
   final int lostStock;
+  final int inUseStock;
 
   factory StoreInventoryItem.fromJson(Map<String, dynamic> json) =>
       StoreInventoryItem(
@@ -25,6 +27,7 @@ class StoreInventoryItem {
         usableStock: _int(json['usableStock']),
         damagedStock: _int(json['damagedStock']),
         lostStock: _int(json['lostStock']),
+        inUseStock: _int(json['inUseStock']),
       );
 }
 
@@ -51,6 +54,10 @@ class StoreItemIssue {
     required this.returnedQuantity,
     required this.status,
     this.disposition = 'Returnable',
+    this.returnedCount = 0,
+    this.damagedCount = 0,
+    this.lostCount = 0,
+    this.history = const [],
   });
 
   final String id;
@@ -60,6 +67,10 @@ class StoreItemIssue {
   final int returnedQuantity;
   final String status;
   final String disposition;
+  final int returnedCount;
+  final int damagedCount;
+  final int lostCount;
+  final List<StoreIssueHistory> history;
 
   int get outstanding => quantity - returnedQuantity;
 
@@ -70,6 +81,7 @@ class StoreItemIssue {
     final employee = json['employee'] is Map
         ? Map<String, dynamic>.from(json['employee'] as Map)
         : const <String, dynamic>{};
+    final history = json['history'] is List ? json['history'] as List : const [];
     return StoreItemIssue(
       id: _text(json['_id'], 'unknown'),
       itemName: _text(item['name'], 'Unknown item'),
@@ -80,8 +92,34 @@ class StoreItemIssue {
       disposition: json['disposition'] is String
           ? json['disposition'] as String
           : 'Returnable',
+      returnedCount: _int(json['returnedCount']),
+      damagedCount: _int(json['damagedCount']),
+      lostCount: _int(json['lostCount']),
+      history: [
+        for (final row in history)
+          if (row is Map) StoreIssueHistory.fromJson(Map<String, dynamic>.from(row)),
+      ],
     );
   }
+}
+
+class StoreIssueHistory {
+  const StoreIssueHistory({
+    required this.quantity,
+    required this.title,
+    this.notes = '',
+  });
+
+  final int quantity;
+  final String title;
+  final String notes;
+
+  factory StoreIssueHistory.fromJson(Map<String, dynamic> json) =>
+      StoreIssueHistory(
+        quantity: _int(json['quantity']),
+        title: _text(json['title'], 'Returned'),
+        notes: json['notes'] is String ? json['notes'] as String : '',
+      );
 }
 
 class ApiStoreService {

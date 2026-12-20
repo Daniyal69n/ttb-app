@@ -4,6 +4,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/models/auth_session.dart';
 import '../screens/admin_tentative_sheet_screen.dart';
+import '../screens/expense_management_screen.dart';
 import '../screens/leave_management_screen.dart';
 import '../screens/store_keeper_screen.dart';
 import '../services/api_leave_management_service.dart';
@@ -56,6 +57,8 @@ class _ExtraDutiesCardState extends State<ExtraDutiesCard> {
       'tentativeSheet' =>
         role == UserRole.administrator || role == UserRole.ceoSuperAdmin,
       'leaveApproval' =>
+        role == UserRole.gmAdministrator || role == UserRole.ceoSuperAdmin,
+      'expenseControl' =>
         role == UserRole.gmAdministrator || role == UserRole.ceoSuperAdmin,
       _ => false,
     };
@@ -113,6 +116,7 @@ class _ExtraDutiesCardState extends State<ExtraDutiesCard> {
     'store' => Icons.inventory_2_outlined,
     'tentativeSheet' => Icons.table_chart_outlined,
     'leaveApproval' => Icons.event_available_outlined,
+    'expenseControl' => Icons.payments_outlined,
     _ => Icons.health_and_safety_outlined,
   };
 
@@ -120,6 +124,7 @@ class _ExtraDutiesCardState extends State<ExtraDutiesCard> {
     'store' => 'Store',
     'tentativeSheet' => 'Tentative sheet',
     'leaveApproval' => 'Approve or reject leave',
+    'expenseControl' => 'Approve, reject, or pay expenses',
     _ => 'HSSE',
   };
 
@@ -160,6 +165,7 @@ class _ExtraDutiesCardState extends State<ExtraDutiesCard> {
         session: session,
         service: const ApiTentativeSheetService(),
       ),
+      'expenseControl' => ExpenseManagementScreen(session: session),
       _ => LeaveManagementScreen(
         session: session,
         service: const ApiLeaveManagementService(),

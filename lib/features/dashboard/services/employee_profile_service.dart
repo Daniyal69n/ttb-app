@@ -1,5 +1,5 @@
 abstract interface class EmployeeProfileService {
-  Future<void> saveProfile({
+  Future<String?> saveProfile({
     required String fullName,
     required String email,
     required String employeeId,
@@ -11,7 +11,12 @@ abstract interface class EmployeeProfileService {
     required String address,
     required String emergencyContactName,
     required String emergencyContactPhone,
+    List<int>? photoBytes,
+    String? photoName,
+    String? photoContentType,
   });
+
+  Future<String?> currentPhotoUrl();
 }
 
 class EmployeeProfileServiceException implements Exception {

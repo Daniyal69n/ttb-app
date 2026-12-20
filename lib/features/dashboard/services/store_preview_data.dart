@@ -4,7 +4,7 @@ import '../../auth/models/auth_session.dart';
 
 enum StoreTransactionType { stockIn, stockOut, returnItem, adjustment }
 
-enum StoreItemCondition { good, damaged, lost }
+enum StoreItemCondition { good, damaged, lost, inUse }
 
 class StoreItem {
   StoreItem({
@@ -317,6 +317,23 @@ class StorePreviewData extends ChangeNotifier {
     required AuthUser actor,
   }) {
     final item = items.firstWhere((item) => item.id == issue.itemId);
+    if (condition == StoreItemCondition.inUse) {
+      _record(
+        item: item,
+        type: StoreTransactionType.returnItem,
+        quantity: quantity,
+        actor: actor,
+        reference: nextReference('RET'),
+        employeeName: issue.employeeName,
+        remarks: [
+          'From ${issue.reference}',
+          'In use',
+          notes,
+        ].where((value) => value.isNotEmpty).join(' · '),
+      );
+      notifyListeners();
+      return;
+    }
     issue.returned += quantity;
     item.issued -= quantity;
     if (condition == StoreItemCondition.good) {
@@ -333,7 +350,11 @@ class StorePreviewData extends ChangeNotifier {
       employeeName: issue.employeeName,
       remarks: [
         'From ${issue.reference}',
-        condition.name,
+        condition == StoreItemCondition.good
+            ? 'Returned'
+            : condition == StoreItemCondition.damaged
+            ? 'Damaged'
+            : 'Lost',
         notes,
       ].where((value) => value.isNotEmpty).join(' · '),
     );

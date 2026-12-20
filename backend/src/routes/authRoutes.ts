@@ -880,6 +880,7 @@ authRoutes.post("/users/admins", requireAuth, requireRoles("CEO Super Admin"), a
     employeeId: await nextEmployeeCode(),
     passwordHash: await hashPassword(password),
     status: "Approved",
+    grantedAuthorities: fields.role === "GM Admin" ? ["expenseControl"] : [],
     profile: { photo: photoRecord },
   });
   await AccountApproval.create({
@@ -960,9 +961,9 @@ authRoutes.get("/duty-grants", requireAuth, requireRoles("CEO Super Admin"), asy
 authRoutes.patch("/users/:id/authorities", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid account ID", "VALIDATION_ERROR");
   const parsed = z.object({
-    authorities: z.array(z.enum(["store", "tentativeSheet", "leaveApproval", "hsse"])).max(4),
+    authorities: z.array(z.enum(["store", "tentativeSheet", "leaveApproval", "hsse", "expenseControl"])).max(5),
   }).strict().safeParse(req.body);
-  if (!parsed.success) return fail(res, 400, "Choose store, tentative sheet, leave approval, or HSSE", "VALIDATION_ERROR");
+  if (!parsed.success) return fail(res, 400, "Choose a valid extra duty", "VALIDATION_ERROR");
   const authorities = [...new Set(parsed.data.authorities)];
   const target = await User.findById(req.params.id).select("fullName grantedAuthorities status");
   if (!target || target.status !== "Approved") return fail(res, 404, "Approved account not found", "NOT_FOUND");
@@ -979,12 +980,19 @@ authRoutes.patch("/users/:id/authorities", requireAuth, requireRoles("CEO Super 
     reason: "CEO updated extra duties",
     device: req.auth!.deviceId,
   });
+  const dutyLabels: Record<string, string> = {
+    store: "Store",
+    tentativeSheet: "Tentative sheet",
+    leaveApproval: "Leave approval",
+    hsse: "HSSE",
+    expenseControl: "Expense approve, reject, and pay",
+  };
   await Notification.create({
     recipient: target._id,
     type: "DUTY_AUTHORITY_UPDATED",
     title: "Extra duties updated",
     message: authorities.length
-      ? `The CEO gave you extra duties: ${authorities.join(", ")}.`
+      ? `The CEO gave you extra duties: ${authorities.map((duty) => dutyLabels[duty] || duty).join(", ")}.`
       : "The CEO removed your extra duties.",
   });
   return ok(res, { id: target._id, authorities });
@@ -1065,9 +1073,20 @@ authRoutes.patch("/users/:id", requireAuth, requireRoles("CEO Super Admin"), asy
   const versionMatch: Record<string, unknown> = target.authVersion === undefined
     ? { $or: [{ authVersion: { $exists: false } }, { authVersion: 0 }] }
     : { authVersion: target.authVersion };
+  const accountUpdate: Record<string, unknown> = {
+    $set: updates,
+    $inc: { authVersion: 1 },
+    $unset: { refreshTokenHash: 1 },
+  };
+  if (changes.role === "GM Admin" && target.role !== "GM Admin") {
+    accountUpdate.$addToSet = { grantedAuthorities: "expenseControl" };
+  }
+  if (changes.role && changes.role !== "GM Admin" && target.role === "GM Admin") {
+    accountUpdate.$pull = { grantedAuthorities: "expenseControl" };
+  }
   const updated = await User.findOneAndUpdate(
     { _id: target._id, ...versionMatch },
-    { $set: updates, $inc: { authVersion: 1 }, $unset: { refreshTokenHash: 1 } },
+    accountUpdate,
     { new: true, runValidators: true },
   ).select("employeeId fullName email phone cnic role status authVersion");
   if (!updated) return fail(res, 409, "Account changed during this update; reload and try again", "CONFLICT");
@@ -1187,6 +1206,7 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
       emergencyContactName: z.string().trim().max(100),
       emergencyContactPhone: z.union([phoneSchema, z.literal("")]),
     }).strict(),
+    photo: photoSchema.optional(),
   }).strict().safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Profile details are invalid", "VALIDATION_ERROR");
   if (parsed.data.profile.dateOfBirth) {
@@ -1212,6 +1232,11 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
     });
     if (existingEmployeeId) return fail(res, 409, "Employee ID is already in use", "CONFLICT");
   }
+  let photoRecord: Awaited<ReturnType<typeof storeProfilePhoto>> | undefined;
+  if (parsed.data.photo) {
+    photoRecord = await storeProfilePhoto(parsed.data.photo);
+    if (!photoRecord) return fail(res, 503, "Profile photo storage is not configured", "SERVICE_UNAVAILABLE");
+  }
   try {
     const updated = await User.findByIdAndUpdate(
       req.auth!.userId,
@@ -1230,6 +1255,7 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
           "profile.address": parsed.data.profile.address,
           "profile.emergencyContactName": parsed.data.profile.emergencyContactName,
           "profile.emergencyContactPhone": parsed.data.profile.emergencyContactPhone,
+          ...(photoRecord ? { "profile.photo": photoRecord } : {}),
         },
         ...(parsed.data.employeeId ? {} : { $unset: { employeeId: 1 } }),
       },

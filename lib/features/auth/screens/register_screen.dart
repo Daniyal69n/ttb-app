@@ -612,17 +612,6 @@ class _RegistrationHeader extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         const TtbLogo(height: 76),
-        const SizedBox(height: 14),
-        const Text(
-          'TTB OpsDesk',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: AppColors.white,
-            fontSize: 21,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.2,
-          ),
-        ),
         const SizedBox(height: 20),
         const Text(
           'Create Your Account',

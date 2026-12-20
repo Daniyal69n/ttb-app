@@ -307,7 +307,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                 subtitle: Text(
                   [
                     if (item.description.isNotEmpty) item.description,
-                    'Damaged: ${item.damagedStock}  •  Lost: ${item.lostStock}',
+                    'In use: ${item.inUseStock}  •  Damaged: ${item.damagedStock}  •  Lost: ${item.lostStock}',
                   ].join('\n'),
                 ),
                 isThreeLine: item.description.isNotEmpty,
@@ -475,7 +475,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         _PageIntro(
-          title: 'Outstanding issues',
+          title: 'Items still out',
           subtitle: 'Record full or partial returns and item condition.',
         ),
         if (_issues.isEmpty)
@@ -487,21 +487,42 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
           ..._issues.map(
             (issue) => Card(
               color: AppColors.darkSurface,
-              child: ListTile(
-                title: Text(issue.itemName),
-                subtitle: Text(
-                  '${issue.employeeName}\n'
-                  'Issued: ${issue.quantity}  •  ${issue.disposition}  •  '
-                  'Outstanding: ${issue.outstanding}',
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            issue.itemName,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (issue.disposition == 'Returnable')
+                          IconButton(
+                            tooltip: 'Record return',
+                            onPressed: _isSaving
+                                ? null
+                                : () => _showReturnDialog(issue),
+                            icon: const Icon(Icons.assignment_return_rounded),
+                          ),
+                      ],
+                    ),
+                    Text(issue.employeeName),
+                    Text(
+                      'Issued ${issue.quantity}  •  Returned ${issue.returnedCount}  •  '
+                      'Damaged ${issue.damagedCount}  •  Lost ${issue.lostCount}  •  '
+                      'In use ${issue.outstanding}',
+                    ),
+                    for (final row in issue.history)
+                      Text(
+                        '${row.title}: ${row.quantity}'
+                        '${row.notes.isEmpty ? '' : ' · ${row.notes}'}',
+                      ),
+                  ],
                 ),
-                isThreeLine: true,
-                trailing: issue.disposition == 'Returnable'
-                    ? IconButton(
-                        tooltip: 'Record return',
-                        onPressed: _isSaving ? null : () => _showReturnDialog(issue),
-                        icon: const Icon(Icons.assignment_return_rounded),
-                      )
-                    : null,
               ),
             ),
           ),
@@ -712,7 +733,7 @@ class _ReturnItemDialogState extends State<_ReturnItemDialog> {
     text: '${widget.issue.outstanding}',
   );
   final _notes = TextEditingController();
-  var _condition = 'Good';
+  var _condition = 'Returned';
 
   @override
   void dispose() {
@@ -731,10 +752,14 @@ class _ReturnItemDialogState extends State<_ReturnItemDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Outstanding: ${issue.outstanding}'),
+            Text('Still with employee: ${issue.outstanding}'),
             TextFormField(
               controller: _quantity,
-              decoration: const InputDecoration(labelText: 'Quantity returned'),
+              decoration: InputDecoration(
+                labelText: _condition == 'InUse'
+                    ? 'Quantity still in use'
+                    : 'Quantity',
+              ),
               keyboardType: TextInputType.number,
               validator: (value) {
                 final parsed = int.tryParse(value?.trim() ?? '');
@@ -752,13 +777,25 @@ class _ReturnItemDialogState extends State<_ReturnItemDialog> {
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Condition'),
               items: const [
-                DropdownMenuItem(value: 'Good', child: Text('Good')),
+                DropdownMenuItem(value: 'Returned', child: Text('Returned')),
                 DropdownMenuItem(value: 'Damaged', child: Text('Damaged')),
                 DropdownMenuItem(value: 'Lost', child: Text('Lost')),
+                DropdownMenuItem(value: 'InUse', child: Text('In use')),
               ],
               onChanged: (value) {
                 if (value != null) setState(() => _condition = value);
               },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _condition == 'InUse'
+                  ? 'This quantity stays with the employee and can come back later. It is not lost.'
+                  : _condition == 'Returned'
+                  ? 'This quantity comes back into usable stock.'
+                  : _condition == 'Damaged'
+                  ? 'This quantity is recorded as damaged and leaves the employee.'
+                  : 'This quantity is recorded as lost and cannot be returned.',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             TextFormField(
               controller: _notes,
@@ -785,7 +822,7 @@ class _ReturnItemDialogState extends State<_ReturnItemDialog> {
               ),
             );
           },
-          child: const Text('Record return'),
+          child: Text(_condition == 'InUse' ? 'Mark in use' : 'Record return'),
         ),
       ],
     );

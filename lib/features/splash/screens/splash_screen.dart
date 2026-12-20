@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/widgets/app_footer.dart';
 import '../../../core/widgets/ttb_logo.dart';
 import '../../auth/models/auth_session.dart';
 import '../../auth/services/api_auth_service.dart';
@@ -165,19 +166,6 @@ class _SplashScreenState extends State<SplashScreen>
                                             letterSpacing: 0.25,
                                           ),
                                         ),
-                                        const SizedBox(height: 24),
-                                        Text(
-                                          'INTEGRITY  |  QUALITY  |  COMMITMENT',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            color: AppColors.white.withValues(
-                                              alpha: 0.58,
-                                            ),
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            letterSpacing: 1.35,
-                                          ),
-                                        ),
                                         const SizedBox(height: 38),
                                         const SizedBox(
                                           width: 23,
@@ -195,23 +183,9 @@ class _SplashScreenState extends State<SplashScreen>
                                     ),
                                   ),
                                 ),
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 28),
-                                  child: Align(
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      'POWERED BY T&T BROTHERS',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        color: AppColors.white.withValues(
-                                          alpha: 0.48,
-                                        ),
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.w600,
-                                        letterSpacing: 1.6,
-                                      ),
-                                    ),
-                                  ),
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 28),
+                                  child: AppFooter(),
                                 ),
                               ],
                             ),

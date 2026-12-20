@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../auth/models/auth_session.dart';
@@ -40,7 +43,19 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
       address: user.profile.address ?? '',
       emergencyContactName: user.profile.emergencyContactName ?? '',
       emergencyContactPhone: user.profile.emergencyContactPhone ?? '',
+      photoUrl: user.profile.photoUrl,
     );
+    _loadPhoto();
+  }
+
+  Future<void> _loadPhoto() async {
+    try {
+      final url = await widget.service.currentPhotoUrl();
+      if (!mounted || url == null || url.isEmpty) return;
+      setState(() => _profile = _profile.withPhoto(url));
+    } on EmployeeProfileServiceException {
+      // Keep the picture already stored on this signed-in account.
+    }
   }
 
   Future<void> _editProfile() async {
@@ -63,6 +78,9 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
           address: updated.address,
           emergencyContactName: updated.emergencyContactName,
           emergencyContactPhone: updated.emergencyContactPhone,
+          photoBytes: updated.photoBytes,
+          photoName: updated.photoName,
+          photoContentType: updated.photoContentType,
         ),
       ),
     );
@@ -125,20 +143,9 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
                   children: [
                     Row(
                       children: [
-                        Container(
-                          width: 58,
-                          height: 58,
-                          decoration: BoxDecoration(
-                            color: AppColors.primaryPurple.withValues(
-                              alpha: 0.18,
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: const Icon(
-                            Icons.person_outline_rounded,
-                            color: AppColors.primaryPurple,
-                            size: 32,
-                          ),
+                        _ProfileAvatar(
+                          photoUrl: _profile.photoUrl,
+                          photoBytes: _profile.photoBytes,
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -298,7 +305,7 @@ class _ProfileEditorSheet extends StatefulWidget {
   });
 
   final _ProfileDraft initialProfile;
-  final Future<void> Function(_ProfileDraft profile) onSave;
+  final Future<String?> Function(_ProfileDraft profile) onSave;
 
   @override
   State<_ProfileEditorSheet> createState() => _ProfileEditorSheetState();
@@ -317,6 +324,8 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
   late final TextEditingController _emergencyNameController;
   late final TextEditingController _emergencyPhoneController;
   late DateTime? _dateOfBirth;
+  Uint8List? _photoBytes;
+  String? _photoName;
   String? _error;
   bool _isSaving = false;
 
@@ -373,6 +382,21 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
     }
   }
 
+  Future<void> _pickPhoto() async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 70,
+    );
+    if (!mounted || image == null) return;
+    final bytes = await image.readAsBytes();
+    if (!mounted) return;
+    setState(() {
+      _photoBytes = bytes;
+      _photoName = image.name;
+      _error = null;
+    });
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     final updated = _ProfileDraft(
@@ -387,14 +411,37 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
       address: _addressController.text.trim(),
       emergencyContactName: _emergencyNameController.text.trim(),
       emergencyContactPhone: _emergencyPhoneController.text.trim(),
+      photoUrl: widget.initialProfile.photoUrl,
+      photoBytes: _photoBytes,
+      photoName: _photoName,
+      photoContentType: _photoName?.toLowerCase().endsWith('.png') == true
+          ? 'image/png'
+          : 'image/jpeg',
     );
     setState(() {
       _isSaving = true;
       _error = null;
     });
     try {
-      await widget.onSave(updated);
-      if (mounted) Navigator.of(context).pop(updated);
+      final photoUrl = await widget.onSave(updated);
+      if (mounted) {
+        Navigator.of(context).pop(
+          _ProfileDraft(
+            fullName: updated.fullName,
+            email: updated.email,
+            employeeId: updated.employeeId,
+            phoneNumber: updated.phoneNumber,
+            department: updated.department,
+            jobTitle: updated.jobTitle,
+            supervisorName: updated.supervisorName,
+            dateOfBirth: updated.dateOfBirth,
+            address: updated.address,
+            emergencyContactName: updated.emergencyContactName,
+            emergencyContactPhone: updated.emergencyContactPhone,
+            photoUrl: photoUrl ?? updated.photoUrl,
+          ),
+        );
+      }
     } on EmployeeProfileServiceException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } finally {
@@ -452,6 +499,26 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                   ),
                 ),
                 const SizedBox(height: 18),
+                Center(
+                  child: Column(
+                    children: [
+                      _ProfileAvatar(
+                        photoUrl: _photoBytes == null
+                            ? widget.initialProfile.photoUrl
+                            : null,
+                        photoBytes: _photoBytes,
+                        size: 84,
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: _isSaving ? null : _pickPhoto,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        label: const Text('Change picture'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
                 _ProfileTextField(
                   key: const ValueKey('profile-name-field'),
                   controller: _nameController,
@@ -774,6 +841,42 @@ class _ProfileInfoRow extends StatelessWidget {
   }
 }
 
+class _ProfileAvatar extends StatelessWidget {
+  const _ProfileAvatar({this.photoUrl, this.photoBytes, this.size = 58});
+
+  final String? photoUrl;
+  final Uint8List? photoBytes;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final ImageProvider<Object>? image = photoBytes != null
+        ? MemoryImage(photoBytes!)
+        : (photoUrl != null && photoUrl!.isNotEmpty
+              ? NetworkImage(photoUrl!)
+              : null);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppColors.primaryPurple.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(size * 0.31),
+        image: image == null
+            ? null
+            : DecorationImage(image: image, fit: BoxFit.cover),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: image == null
+          ? Icon(
+              Icons.person_outline_rounded,
+              color: AppColors.primaryPurple,
+              size: size * 0.55,
+            )
+          : null,
+    );
+  }
+}
+
 class _ProfileDraft {
   const _ProfileDraft({
     required this.fullName,
@@ -787,6 +890,10 @@ class _ProfileDraft {
     required this.address,
     required this.emergencyContactName,
     required this.emergencyContactPhone,
+    this.photoUrl,
+    this.photoBytes,
+    this.photoName,
+    this.photoContentType,
   });
 
   final String fullName;
@@ -800,6 +907,28 @@ class _ProfileDraft {
   final String address;
   final String emergencyContactName;
   final String emergencyContactPhone;
+  final String? photoUrl;
+  final Uint8List? photoBytes;
+  final String? photoName;
+  final String? photoContentType;
+
+  _ProfileDraft withPhoto(String? photoUrl) => _ProfileDraft(
+    fullName: fullName,
+    email: email,
+    employeeId: employeeId,
+    phoneNumber: phoneNumber,
+    department: department,
+    jobTitle: jobTitle,
+    supervisorName: supervisorName,
+    dateOfBirth: dateOfBirth,
+    address: address,
+    emergencyContactName: emergencyContactName,
+    emergencyContactPhone: emergencyContactPhone,
+    photoUrl: photoUrl,
+    photoBytes: photoBytes,
+    photoName: photoName,
+    photoContentType: photoContentType,
+  );
 }
 
 String _roleLabel(UserRole role) => role.levelLabel;

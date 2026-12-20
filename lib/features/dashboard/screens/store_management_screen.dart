@@ -1374,7 +1374,7 @@ class _ReturnsPageState extends State<_ReturnsPage> {
         const SizedBox(height: 6),
         Text(
           widget.pendingOnly
-              ? 'Outstanding and partially returned issue records.'
+              ? 'Items still with employees, and partial returns.'
               : 'Returns are linked to their original issue reference.',
           style: TextStyle(color: AppColors.white.withValues(alpha: 0.57)),
         ),
@@ -1474,7 +1474,7 @@ class _IssueTile extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '${issue.reference} · Issued ${issue.quantity} · Returned ${issue.returned} · Outstanding ${issue.outstanding}',
+              '${issue.reference} · Issued ${issue.quantity} · Returned ${issue.returned} · In use ${issue.outstanding}',
               style: TextStyle(
                 color: AppColors.white.withValues(alpha: 0.58),
                 fontSize: 11,
@@ -1571,7 +1571,7 @@ class _ReturnDialogState extends State<_ReturnDialog> {
             _ReadOnlyValue(label: 'Employee', value: widget.issue.employeeName),
             _ReadOnlyValue(label: 'Item', value: _item.name),
             _ReadOnlyValue(
-              label: 'Outstanding',
+              label: 'In use',
               value: '${widget.issue.outstanding} ${_item.unit}',
             ),
             _numberField(
@@ -1614,8 +1614,10 @@ class _ReturnDialogState extends State<_ReturnDialog> {
             const SizedBox(height: 10),
             Text(
               _condition == StoreItemCondition.good
-                  ? 'Usable returned quantity will increase available stock.'
-                  : 'Damaged or lost quantity will not increase usable stock.',
+                  ? 'This quantity comes back into usable stock.'
+                  : _condition == StoreItemCondition.inUse
+                  ? 'This quantity stays with the employee and can come back later. It is not lost.'
+                  : 'Damaged or lost quantity leaves the employee and does not increase usable stock.',
               style: TextStyle(
                 color: AppColors.white.withValues(alpha: 0.63),
                 fontSize: 11,
@@ -2777,9 +2779,10 @@ void _showSaved(BuildContext context, String message) {
 String _actorRole(UserRole role) => role.levelLabel;
 
 String _conditionLabel(StoreItemCondition condition) => switch (condition) {
-  StoreItemCondition.good => 'Good',
+  StoreItemCondition.good => 'Returned',
   StoreItemCondition.damaged => 'Damaged',
   StoreItemCondition.lost => 'Lost',
+  StoreItemCondition.inUse => 'In use',
 };
 
 String _transactionLabel(StoreTransactionType type) => switch (type) {

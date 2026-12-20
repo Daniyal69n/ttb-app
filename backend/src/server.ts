@@ -4,12 +4,15 @@ import { env } from "./config/env.js";
 import { closeForgottenCheckouts } from "./services/automaticCheckout.js";
 import { generateAutomaticLwp } from "./services/automaticLwp.js";
 import { assignMissingEmployeeIds } from "./services/employeeIds.js";
+import { grantExpenseControlToExistingGmAdmins } from "./services/expenseDutySeed.js";
 import { pakistanDateKey, pakistanMinutesOfDay } from "./utils/date.js";
 
 async function start() {
   await connectDatabase();
   const assignedIds = await assignMissingEmployeeIds();
   if (assignedIds > 0) console.log(`Assigned TTB employee IDs to ${assignedIds} accounts.`);
+  const expenseDutyGrants = await grantExpenseControlToExistingGmAdmins();
+  if (expenseDutyGrants > 0) console.log(`Gave expense approval to ${expenseDutyGrants} GM accounts.`);
   const app = createApp();
 
   let lastLwpDate = "";

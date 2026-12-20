@@ -78,10 +78,18 @@ class _MemoryStoreService extends ApiStoreService {
       itemName: issue.itemName,
       employeeName: issue.employeeName,
       quantity: issue.quantity,
-      returnedQuantity: issue.returnedQuantity + quantity,
-      status: issue.returnedQuantity + quantity == issue.quantity
+      returnedQuantity: condition == 'InUse'
+          ? issue.returnedQuantity
+          : issue.returnedQuantity + quantity,
+      status: condition == 'InUse'
+          ? issue.status
+          : issue.returnedQuantity + quantity == issue.quantity
           ? 'Returned'
           : 'Partially Returned',
+      returnedCount: issue.returnedCount +
+          (condition == 'Returned' || condition == 'Good' ? quantity : 0),
+      damagedCount: issue.damagedCount + (condition == 'Damaged' ? quantity : 0),
+      lostCount: issue.lostCount + (condition == 'Lost' ? quantity : 0),
     );
     final itemIndex = items.indexWhere((item) => item.name == issue.itemName);
     final item = items[itemIndex];
@@ -89,7 +97,8 @@ class _MemoryStoreService extends ApiStoreService {
       id: item.id,
       name: item.name,
       description: item.description,
-      usableStock: item.usableStock + (condition == 'Good' ? quantity : 0),
+      usableStock: item.usableStock +
+          (condition == 'Good' || condition == 'Returned' ? quantity : 0),
       damagedStock: item.damagedStock + (condition == 'Damaged' ? quantity : 0),
       lostStock: item.lostStock + (condition == 'Lost' ? quantity : 0),
     );

@@ -8,11 +8,11 @@ class TtbLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Image.asset(
-      'assets/images/ttb-logo.png',
-      width: height * 1.28,
+      'assets/images/ttb-app.png',
+      width: height * (313 / 198),
       height: height,
       fit: BoxFit.contain,
-      semanticLabel: 'TTB OpsDesk logo',
+      semanticLabel: 'T&T Brothers logo',
     );
   }
 }

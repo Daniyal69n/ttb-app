@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/widgets/app_footer.dart';
 import '../services/auth_service.dart';
 import '../services/security_approval_service.dart';
 import '../services/unconfigured_auth_service.dart';
@@ -355,7 +356,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                         ),
                                       ],
                                     ),
-                                    const _AuthFooter(),
+                                    const Padding(
+                                      padding: EdgeInsets.only(top: 28),
+                                      child: AppFooter(),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -367,42 +371,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                 );
               },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AuthFooter extends StatelessWidget {
-  const _AuthFooter();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 28),
-      child: Column(
-        children: [
-          Text(
-            'INTEGRITY  |  QUALITY  |  COMMITMENT',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.white.withValues(alpha: 0.52),
-              fontSize: 9,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.1,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'POWERED BY T&T BROTHERS  ·  VERSION 1.0.0',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.white.withValues(alpha: 0.42),
-              fontSize: 9,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 0.8,
             ),
           ),
         ],

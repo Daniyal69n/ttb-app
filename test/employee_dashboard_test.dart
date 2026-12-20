@@ -258,7 +258,7 @@ class _FakeEmployeeProfileService implements EmployeeProfileService {
   String? savedPhone;
 
   @override
-  Future<void> saveProfile({
+  Future<String?> saveProfile({
     required String fullName,
     required String email,
     required String employeeId,
@@ -270,10 +270,17 @@ class _FakeEmployeeProfileService implements EmployeeProfileService {
     required String address,
     required String emergencyContactName,
     required String emergencyContactPhone,
+    List<int>? photoBytes,
+    String? photoName,
+    String? photoContentType,
   }) async {
     savedName = fullName;
     savedPhone = phoneNumber;
+    return null;
   }
+
+  @override
+  Future<String?> currentPhotoUrl() async => null;
 }
 
 AuthSession _testSession() => const AuthSession(

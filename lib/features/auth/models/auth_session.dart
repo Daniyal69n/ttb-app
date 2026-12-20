@@ -47,6 +47,7 @@ class EmployeeProfile {
     this.address,
     this.emergencyContactName,
     this.emergencyContactPhone,
+    this.photoUrl,
   });
 
   final String? phoneNumber;
@@ -57,6 +58,7 @@ class EmployeeProfile {
   final String? address;
   final String? emergencyContactName;
   final String? emergencyContactPhone;
+  final String? photoUrl;
 }
 
 class AuthSession {

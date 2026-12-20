@@ -43,7 +43,7 @@ export function requireRoles(...roles: string[]) {
   };
 }
 
-export const dutyNames = ["store", "tentativeSheet", "leaveApproval", "hsse"] as const;
+export const dutyNames = ["store", "tentativeSheet", "leaveApproval", "hsse", "expenseControl"] as const;
 
 export function allowRoleOrDuty(roles: string[], duty: (typeof dutyNames)[number]) {
   return (req: Request, res: Response, next: NextFunction) => {

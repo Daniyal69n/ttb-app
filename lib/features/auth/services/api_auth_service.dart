@@ -32,6 +32,10 @@ class ApiAuthService implements AuthService {
     final parsedDateOfBirth = dateOfBirth is String
         ? DateTime.tryParse(dateOfBirth)
         : null;
+    final photo = profile['photo'];
+    final photoUrl = photo is Map && photo['secureUrl'] is String
+        ? photo['secureUrl'] as String
+        : null;
     return AuthUser(
       id: (data['_id'] ?? data['id']) as String,
       employeeId: data['employeeId'] as String?,
@@ -59,6 +63,7 @@ class ApiAuthService implements AuthService {
         address: profile['address'] as String?,
         emergencyContactName: profile['emergencyContactName'] as String?,
         emergencyContactPhone: profile['emergencyContactPhone'] as String?,
+        photoUrl: photoUrl,
       ),
     );
   }

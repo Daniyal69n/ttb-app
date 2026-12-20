@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import '../../../core/constants/app_colors.dart';
@@ -9,6 +8,7 @@ import '../../auth/models/auth_session.dart';
 import '../models/payroll_data.dart';
 import '../services/api_payroll_service.dart';
 import '../services/payroll_service.dart';
+import '../services/salary_slip_pdf.dart';
 
 class CeoPayrollScreen extends StatefulWidget {
   const CeoPayrollScreen({
@@ -389,45 +389,11 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
   }
 
   Future<void> _viewSalarySlip(PayrollRecord record) async {
-    final document = pw.Document();
-    document.addPage(
-      pw.Page(
-        build: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Text(
-              'T&T Brothers',
-              style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
-            ),
-            pw.SizedBox(height: 8),
-            pw.Text('Salary slip · ${_periodLabel()}'),
-            pw.SizedBox(height: 18),
-            pw.Text('Employee: ${record.employeeName}'),
-            pw.Text('Employee ID: ${record.employeeId}'),
-            pw.SizedBox(height: 16),
-            _pdfRow('Monthly salary', _money(record.monthlySalary)),
-            _pdfRow('Per-day salary', _money(record.perDaySalary)),
-            _pdfRow('Approved LWP days', record.lwpDays.toStringAsFixed(2)),
-            _pdfRow('Half-day records', '${record.halfDays}'),
-            _pdfRow(
-              'Half-day LWP equivalents',
-              (record.lwpEquivalentDays - record.lwpDays).toStringAsFixed(2),
-            ),
-            _pdfRow('Total LWP deduction', _money(record.deduction)),
-            _pdfRow('Authorized adjustments', _money(record.adjustmentTotal)),
-            _pdfRow('Final payable salary', _money(record.netPayable)),
-            _pdfRow('Approval status', record.status),
-            _pdfRow(
-              'Approved on',
-              record.approvedAt == null
-                  ? 'Not approved'
-                  : _dateLabel(record.approvedAt!),
-            ),
-          ],
-        ),
-      ),
+    final bytes = await const SalarySlipPdf().build(
+      record: record,
+      month: _month,
+      year: _year,
     );
-    final bytes = await document.save();
     try {
       await _service.uploadSalarySlip(payrollId: record.id, pdfBytes: bytes);
       if (mounted) _message('Salary slip saved to secure document storage.');
@@ -436,14 +402,6 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
     }
     await Printing.layoutPdf(onLayout: (_) async => bytes);
   }
-
-  pw.Widget _pdfRow(String label, String value) => pw.Padding(
-    padding: const pw.EdgeInsets.symmetric(vertical: 4),
-    child: pw.Row(
-      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-      children: [pw.Text(label), pw.Text(value)],
-    ),
-  );
 
   String _periodLabel() => '${_monthName(_month)} $_year';
 

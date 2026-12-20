@@ -1168,8 +1168,37 @@ operationsRoutes.get("/sheets", requireAuth, async (req, res) => {
   })));
 });
 
+async function inUseStockByItem() {
+  const openIssues = await ItemIssue.find({
+    status: { $in: ["Issued", "Partially Returned"] },
+    $or: [
+      { disposition: "Returnable" },
+      { disposition: { $exists: false } },
+      { disposition: null },
+    ],
+  }).select("item quantity returnedQuantity").lean();
+  const totals = new Map<string, number>();
+  for (const issue of openIssues) {
+    const itemId = issue.item?.toString();
+    if (!itemId) continue;
+    const left = Math.max(0, (issue.quantity || 0) - (issue.returnedQuantity || 0));
+    totals.set(itemId, (totals.get(itemId) || 0) + left);
+  }
+  return totals;
+}
+
+function returnTitle(condition: string) {
+  if (condition === "Damaged") return "Damaged";
+  if (condition === "Lost") return "Lost";
+  if (condition === "InUse") return "In use";
+  return "Returned";
+}
+
 operationsRoutes.get("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "GM Admin", "Store Keeper"], "store"), async (_req, res) => {
-  const items = await InventoryItem.find().sort({ name: 1 }).lean();
+  const [items, inUse] = await Promise.all([
+    InventoryItem.find().sort({ name: 1 }).lean(),
+    inUseStockByItem(),
+  ]);
   return ok(res, items.map((item) => ({
     _id: item._id.toString(),
     name: item.name || "Unnamed item",
@@ -1177,6 +1206,7 @@ operationsRoutes.get("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admi
     usableStock: item.usableStock ?? 0,
     damagedStock: item.damagedStock ?? 0,
     lostStock: item.lostStock ?? 0,
+    inUseStock: inUse.get(item._id.toString()) || 0,
   })));
 });
 
@@ -1229,13 +1259,38 @@ operationsRoutes.get("/inventory/issues", requireAuth, allowRoleOrDuty(["CEO Sup
     .sort({ createdAt: -1 })
     .limit(500)
     .lean();
+  const returns = await ItemReturn.find({ issue: { $in: issues.map((issue) => issue._id) } })
+    .select("issue quantity condition notes createdAt")
+    .sort({ createdAt: 1 })
+    .lean();
+  const returnsByIssue = new Map<string, typeof returns>();
+  for (const itemReturn of returns) {
+    const issueId = itemReturn.issue?.toString();
+    if (!issueId) continue;
+    const rows = returnsByIssue.get(issueId) || [];
+    rows.push(itemReturn);
+    returnsByIssue.set(issueId, rows);
+  }
   return ok(res, issues.map((issue) => {
     const item = issue.item && typeof issue.item === "object" ? issue.item : null;
     const employee = issue.employee && typeof issue.employee === "object" ? issue.employee : null;
+    const history = returnsByIssue.get(issue._id.toString()) || [];
+    const counts = { returned: 0, damaged: 0, lost: 0 };
+    for (const row of history) {
+      if (row.condition === "Damaged") counts.damaged += row.quantity || 0;
+      else if (row.condition === "Lost") counts.lost += row.quantity || 0;
+      else if (row.condition !== "InUse") counts.returned += row.quantity || 0;
+    }
+    const quantity = issue.quantity ?? 0;
+    const returnedQuantity = issue.returnedQuantity ?? 0;
     return {
       _id: issue._id.toString(),
-      quantity: issue.quantity ?? 0,
-      returnedQuantity: issue.returnedQuantity ?? 0,
+      quantity,
+      returnedQuantity,
+      returnedCount: counts.returned,
+      damagedCount: counts.damaged,
+      lostCount: counts.lost,
+      inUseCount: Math.max(0, quantity - returnedQuantity),
       status: issue.status || "Issued",
       disposition: issue.disposition || "Returnable",
       item: {
@@ -1247,6 +1302,12 @@ operationsRoutes.get("/inventory/issues", requireAuth, allowRoleOrDuty(["CEO Sup
         fullName: employee?.fullName || "Unknown employee",
         employeeId: employee?.employeeId || "",
       },
+      history: history.map((row) => ({
+        quantity: row.quantity || 0,
+        title: returnTitle(row.condition || "Returned"),
+        notes: row.notes || "",
+        at: row.createdAt,
+      })),
     };
   }));
 });
@@ -1332,10 +1393,11 @@ operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, allowRo
   }
   const parsed = z.object({
     quantity: z.number().int().positive(),
-    condition: z.enum(["Good", "Damaged", "Lost"]),
+    condition: z.enum(["Good", "Returned", "Damaged", "Lost", "InUse"]),
     notes: z.string().trim().max(500).optional(),
   }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid item return", "VALIDATION_ERROR");
+  const condition = parsed.data.condition === "Good" ? "Returned" : parsed.data.condition;
 
   const session = await mongoose.startSession();
   let returnId: mongoose.Types.ObjectId | undefined;
@@ -1357,18 +1419,22 @@ operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, allowRo
         return;
       }
 
-      issue.returnedQuantity += parsed.data.quantity;
-      issue.status = issue.returnedQuantity === issue.quantity ? "Returned" : "Partially Returned";
-      await issue.save({ session });
-      if (parsed.data.condition === "Good") item.usableStock += parsed.data.quantity;
-      if (parsed.data.condition === "Damaged") item.damagedStock += parsed.data.quantity;
-      if (parsed.data.condition === "Lost") item.lostStock += parsed.data.quantity;
-      await item.save({ session });
-
+      const staysInUse = condition === "InUse";
+      if (!staysInUse) {
+        issue.returnedQuantity += parsed.data.quantity;
+        issue.status = issue.returnedQuantity === issue.quantity ? "Returned" : "Partially Returned";
+        await issue.save({ session });
+        if (condition === "Returned") item.usableStock += parsed.data.quantity;
+        if (condition === "Damaged") item.damagedStock += parsed.data.quantity;
+        if (condition === "Lost") item.lostStock += parsed.data.quantity;
+        await item.save({ session });
+      }
+      const title = returnTitle(condition);
+      const note = [title, parsed.data.notes].filter(Boolean).join(". ");
       const [itemReturn] = await ItemReturn.create([{
         issue: issue._id,
         quantity: parsed.data.quantity,
-        condition: parsed.data.condition,
+        condition,
         receivedBy: req.auth!.userId,
         notes: parsed.data.notes,
       }], { session });
@@ -1376,18 +1442,18 @@ operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, allowRo
       await StockTransaction.create([{
         item: item._id,
         quantity: parsed.data.quantity,
-        type: "Return",
+        type: staysInUse ? "In Use" : condition === "Damaged" ? "Damage" : condition === "Lost" ? "Lost" : "Return",
         employee: issue.employee,
         recordedBy: req.auth!.userId,
         recordedByRole: req.auth!.role,
-        notes: parsed.data.notes,
+        notes: note,
       }], { session });
       await AuditLog.create([{
         user: req.auth!.userId,
         role: req.auth!.role,
-        action: "INVENTORY_ITEM_RETURNED",
+        action: staysInUse ? "INVENTORY_ITEM_IN_USE" : "INVENTORY_ITEM_RETURNED",
         targetRecord: issue._id.toString(),
-        newValue: { quantity: parsed.data.quantity, condition: parsed.data.condition, status: issue.status },
+        newValue: { quantity: parsed.data.quantity, condition: title, status: issue.status },
         reason: parsed.data.notes,
         device: req.auth!.deviceId,
       }], { session });
@@ -1445,8 +1511,12 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
     ? ` Expense PKR ${parsed.data.amount}. Company advance PKR ${advanceApplied}. Payable PKR ${payable}.`
     : "";
   const approvers = await User.find({
-    role: { $in: ["GM Admin", "CEO Super Admin"] },
     status: "Approved",
+    _id: { $ne: req.auth!.userId },
+    $or: [
+      { role: "CEO Super Admin" },
+      { grantedAuthorities: "expenseControl" },
+    ],
   }).select("_id");
   const employee = await User.findById(req.auth!.userId).select("fullName employeeId");
   await Notification.create([
@@ -1467,7 +1537,8 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
 });
 
 operationsRoutes.get("/expenses", requireAuth, async (req, res) => {
-  const canViewAll = ["GM Admin", "CEO Super Admin"].includes(req.auth!.role);
+  const canViewAll = ["GM Admin", "CEO Super Admin"].includes(req.auth!.role)
+    || req.auth!.authorities.includes("expenseControl");
   const filter = canViewAll ? {} : { employee: req.auth!.userId };
   return ok(res, await Expense.find(filter).sort({ createdAt: -1 }).limit(100)
     .populate("employee", "fullName employeeId role")
@@ -1475,7 +1546,7 @@ operationsRoutes.get("/expenses", requireAuth, async (req, res) => {
     .populate("paidBy", "fullName role"));
 });
 
-operationsRoutes.post("/expenses/:id/decision", requireAuth, requireRoles("GM Admin", "CEO Super Admin"), async (req, res) => {
+operationsRoutes.post("/expenses/:id/decision", requireAuth, allowRoleOrDuty(["CEO Super Admin"], "expenseControl"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid expense ID", "VALIDATION_ERROR");
   const parsed = z.object({
     decision: z.enum(["Approved", "Rejected"]),
@@ -1524,7 +1595,7 @@ operationsRoutes.post("/expenses/:id/decision", requireAuth, requireRoles("GM Ad
   return ok(res, updated);
 });
 
-operationsRoutes.post("/expenses/:id/payment", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
+operationsRoutes.post("/expenses/:id/payment", requireAuth, allowRoleOrDuty(["CEO Super Admin"], "expenseControl"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid expense ID", "VALIDATION_ERROR");
   const existing = await Expense.findById(req.params.id);
   if (!existing || existing.approvalStatus !== "Approved") {
@@ -1692,7 +1763,8 @@ operationsRoutes.get("/exports/records", requireAuth, requireRoles("CEO Super Ad
     addSheet(workbook, "Expenses", [["Employee ID", "Name", "Type", "Category", "Amount", "Advance deducted", "Date", "Status"], ...expenses.map((expense) => [expense.employee?.employeeId || "", expense.employee?.fullName || "", expense.expenseType, expense.category, expense.amount, expense.advanceApplied || 0, expense.expenseDate, expense.approvalStatus])]);
   }
   if (want("inventory")) {
-    addSheet(workbook, "Inventory", [["Item", "Usable", "Damaged", "Lost"], ...inventory.map((item) => [item.name, item.usableStock, item.damagedStock, item.lostStock])]);
+    const inUse = await inUseStockByItem();
+    addSheet(workbook, "Inventory", [["Item", "Usable", "In use", "Damaged", "Lost"], ...inventory.map((item) => [item.name, item.usableStock, inUse.get(item._id.toString()) || 0, item.damagedStock, item.lostStock])]);
   }
   const file = Buffer.from(await workbook.xlsx.writeBuffer());
   res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

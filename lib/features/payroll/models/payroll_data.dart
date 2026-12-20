@@ -57,6 +57,8 @@ class PayrollRecord {
     this.userId,
     required this.employeeId,
     required this.employeeName,
+    this.department = '',
+    this.jobTitle = '',
     required this.monthlySalary,
     required this.perDaySalary,
     required this.lwpDays,
@@ -74,6 +76,8 @@ class PayrollRecord {
   final String? userId;
   final String employeeId;
   final String employeeName;
+  final String department;
+  final String jobTitle;
   final double monthlySalary;
   final double perDaySalary;
   final double lwpDays;
@@ -91,6 +95,8 @@ class PayrollRecord {
     userId: json['userId'] as String?,
     employeeId: json['employeeId'] as String,
     employeeName: json['employeeName'] as String? ?? 'Unknown employee',
+    department: json['department'] as String? ?? '',
+    jobTitle: json['jobTitle'] as String? ?? '',
     monthlySalary: (json['monthlySalary'] as num).toDouble(),
     perDaySalary: (json['perDaySalary'] as num).toDouble(),
     lwpDays: (json['lwpDays'] as num).toDouble(),

@@ -36,7 +36,8 @@ void main() {
     expect(find.text('TTB OpsDesk'), findsNothing);
     expect(find.text('Employee & Operations Management'), findsOneWidget);
     expect(find.text('INTEGRITY  |  QUALITY  |  COMMITMENT'), findsOneWidget);
-    expect(find.text('POWERED BY T&T BROTHERS'), findsOneWidget);
+    expect(find.text('POWERED BY DK TECHNOLOGIES'), findsOneWidget);
+    expect(find.text('VERSION 1.0.0'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
   });
@@ -100,7 +101,8 @@ void main() {
         find.text('Employee & Operations Management'),
         find.text('INTEGRITY  |  QUALITY  |  COMMITMENT'),
         find.byType(CircularProgressIndicator),
-        find.text('POWERED BY T&T BROTHERS'),
+        find.text('POWERED BY DK TECHNOLOGIES'),
+        find.text('VERSION 1.0.0'),
       ]) {
         expect(
           tester.getCenter(finder).dx,
@@ -109,9 +111,17 @@ void main() {
         );
       }
 
-      final footerBottom = tester
-          .getRect(find.text('POWERED BY T&T BROTHERS'))
-          .bottom;
+      final sloganTop = tester
+          .getRect(find.text('INTEGRITY  |  QUALITY  |  COMMITMENT'))
+          .top;
+      final poweredTop = tester
+          .getRect(find.text('POWERED BY DK TECHNOLOGIES'))
+          .top;
+      final versionTop = tester.getRect(find.text('VERSION 1.0.0')).top;
+      expect(sloganTop, lessThan(poweredTop));
+      expect(poweredTop, lessThan(versionTop));
+
+      final footerBottom = tester.getRect(find.text('VERSION 1.0.0')).bottom;
       expect(footerBottom, lessThan(size.height));
       expect(tester.takeException(), isNull);
     }

@@ -27,18 +27,41 @@ class ExpenseManagementScreen extends StatefulWidget {
 class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
   late Future<List<ExpenseClaim>> _claims;
   bool _isUpdating = false;
+  late bool _canControl;
 
-  bool get _canReview =>
-      widget.session.user.role == UserRole.gmAdministrator ||
-      widget.session.user.role == UserRole.ceoSuperAdmin;
-
-  bool get _canMarkPaid =>
-      widget.session.user.role == UserRole.ceoSuperAdmin;
+  bool _allowsControl(UserRole role, Set<String> authorities) =>
+      role == UserRole.ceoSuperAdmin ||
+      authorities.contains('expenseControl');
 
   @override
   void initState() {
     super.initState();
+    _canControl = _allowsControl(
+      widget.session.user.role,
+      widget.session.user.authorities,
+    );
+    _refreshAccess();
     _claims = widget.service.fetchClaims();
+  }
+
+  Future<void> _refreshAccess() async {
+    try {
+      final response = await ApiClient.instance.get('/auth/me');
+      final data = response['data'];
+      if (data is! Map || !mounted) return;
+      final raw = data['grantedAuthorities'];
+      final authorities = {
+        for (final item in raw is List ? raw : const [])
+          if (item is String) item,
+      };
+      setState(() {
+        _canControl =
+            data['role'] == 'CEO Super Admin' ||
+            authorities.contains('expenseControl');
+      });
+    } on ApiException {
+      // Keep the permission already stored on the signed-in account.
+    }
   }
 
   Future<void> _refresh() async {
@@ -258,7 +281,9 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                             ),
                           ],
                         ),
-                        if (_canReview) Text(claim.employeeName),
+                        if (_canControl ||
+                            widget.session.user.role == UserRole.gmAdministrator)
+                          Text(claim.employeeName),
                         Text('Shared: ${_dateTime(claim.submittedAt)}'),
                         if (claim.status == ExpenseClaimStatus.approved ||
                             claim.status == ExpenseClaimStatus.paid)
@@ -306,7 +331,7 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                               icon: const Icon(Icons.picture_as_pdf_outlined),
                               label: const Text('Download form'),
                             ),
-                            if (_canReview &&
+                            if (_canControl &&
                                 claim.status == ExpenseClaimStatus.pending) ...[
                               TextButton(
                                 onPressed: _isUpdating
@@ -321,7 +346,7 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                                 child: const Text('Approve'),
                               ),
                             ],
-                            if (_canMarkPaid &&
+                            if (_canControl &&
                                 claim.status == ExpenseClaimStatus.approved)
                               FilledButton(
                                 onPressed: _isUpdating

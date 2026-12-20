@@ -19,6 +19,7 @@ class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
     ('tentativeSheet', 'Tentative sheet'),
     ('leaveApproval', 'Leave approval'),
     ('hsse', 'HSSE'),
+    ('expenseControl', 'Expense approve, reject, and pay'),
   ];
 
   List<_Person> _people = const [];

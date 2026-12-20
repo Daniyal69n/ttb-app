@@ -69,6 +69,7 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/images/ttb-logo.png
+    - assets/images/ttb-app.png
     - assets/data/pakistan_places.json.gz
     - assets/documents/1st Dec Tentative.pdf
 
