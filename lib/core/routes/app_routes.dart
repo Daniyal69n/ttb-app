@@ -118,10 +118,7 @@ abstract final class AppRoutes {
       return _securityGate(
         session,
         gmAdminDashboard,
-        GmAdminDashboardScreen(
-          session: session,
-          leaveService: _leaveManagementService,
-        ),
+        GmAdminDashboardScreen(session: session),
       );
     },
     ceoDashboard: (context) {
@@ -140,8 +137,8 @@ abstract final class AppRoutes {
       final session = ModalRoute.of(context)?.settings.arguments;
       if (session is! AuthSession ||
           (session.user.role != UserRole.ceoSuperAdmin &&
-              session.user.role != UserRole.gmAdministrator &&
-              session.user.role != UserRole.storeKeeper)) {
+              session.user.role != UserRole.storeKeeper &&
+              !session.user.hasDuty('store'))) {
         return LoginScreen(authService: _authService);
       }
       return _securityGate(
@@ -227,10 +224,12 @@ abstract final class AppRoutes {
           ? arguments.initialTab
           : SecurityApprovalTab.accounts;
       if (session is! AuthSession ||
-          !{
-            UserRole.gmAdministrator,
-            UserRole.ceoSuperAdmin,
-          }.contains(session.user.role)) {
+          (session.user.role != UserRole.ceoSuperAdmin &&
+              !session.user.hasAnyDuty(const [
+                'accountApproval',
+                'deviceBinding',
+                'securityLogs',
+              ]))) {
         return LoginScreen(authService: _authService);
       }
       return _securityGate(

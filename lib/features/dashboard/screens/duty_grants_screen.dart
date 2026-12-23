@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
 import '../../auth/models/auth_session.dart';
+import '../models/extra_duties.dart';
 
 class DutyGrantsScreen extends StatefulWidget {
   const DutyGrantsScreen({super.key, required this.session});
@@ -14,13 +15,6 @@ class DutyGrantsScreen extends StatefulWidget {
 }
 
 class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
-  static const _duties = [
-    ('store', 'Store'),
-    ('tentativeSheet', 'Tentative sheet'),
-    ('leaveApproval', 'Leave approval'),
-    ('hsse', 'HSSE'),
-    ('expenseControl', 'Expense approve, reject, and pay'),
-  ];
 
   List<_Person> _people = const [];
   String _query = '';
@@ -61,6 +55,16 @@ class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
 
   Future<void> _toggle(_Person person, String duty, bool enabled) async {
     final next = {...person.authorities};
+    if (duty == 'employeeLeave' || duty == 'staffLeave') {
+      final other = duty == 'employeeLeave' ? 'staffLeave' : 'employeeLeave';
+      final otherOn = dutyIsOn(person.authorities, other);
+      next.remove('leaveApproval');
+      if (otherOn) {
+        next.add(other);
+      } else {
+        next.remove(other);
+      }
+    }
     if (enabled) {
       next.add(duty);
     } else {
@@ -145,15 +149,25 @@ class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
                                 ),
                               ),
                               Text(
-                                '${_levelName(person.role)}${person.employeeId.isEmpty ? '' : ' · ${person.employeeId}'}',
+                                '${_roleName(person.role)}${person.employeeId.isEmpty ? '' : ' · ${person.employeeId}'}',
                                 style: TextStyle(color: AppColors.white.withValues(alpha: 0.66)),
                               ),
-                              for (final duty in _duties)
+                              if (extraDutyOptions.every(
+                                (duty) => !dutyIsOn(person.authorities, duty.id),
+                              ))
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 8, bottom: 4),
+                                  child: Text(
+                                    'No duties assigned',
+                                    style: TextStyle(color: AppColors.white),
+                                  ),
+                                ),
+                              for (final duty in extraDutyOptions)
                                 SwitchListTile(
                                   contentPadding: EdgeInsets.zero,
-                                  title: Text(duty.$2, style: const TextStyle(color: AppColors.white)),
-                                  value: person.authorities.contains(duty.$1),
-                                  onChanged: busy ? null : (value) => _toggle(person, duty.$1, value),
+                                  title: Text(duty.label, style: const TextStyle(color: AppColors.white)),
+                                  value: dutyIsOn(person.authorities, duty.id),
+                                  onChanged: busy ? null : (value) => _toggle(person, duty.id, value),
                                 ),
                             ],
                           ),
@@ -168,11 +182,9 @@ class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
   }
 }
 
-String _levelName(String role) => switch (role) {
-  'Employee' => 'Level 1',
-  'Tentative Sheet Admin' || 'Store Keeper' => 'Level 2',
-  'GM Admin' => 'Level 3',
-  'CEO Super Admin' => 'Level 4',
+String _roleName(String role) => switch (role) {
+  'GM Admin' => 'GM',
+  'CEO Super Admin' => 'CEO',
   _ => role,
 };
 

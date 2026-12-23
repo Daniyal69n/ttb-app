@@ -184,14 +184,21 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     return _LiveAttendance(
       checkInAt: checkInAt,
       checkInLocation: checkInLocation,
-      checkInPlace: null,
+      checkInPlace: _placeFromLocation(json['checkInLocation']),
       companyCode: sessionType == 'SB'
           ? CompanyAttendanceCode.sb
           : CompanyAttendanceCode.ws,
       checkOutAt: checkOutAt,
       checkOutLocation: checkOutLocation,
-      checkOutPlace: null,
+      checkOutPlace: _placeFromLocation(json['checkOutLocation']),
     );
+  }
+
+  PlaceLookupResult? _placeFromLocation(Object? value) {
+    if (value is! Map) return null;
+    final address = value['address'];
+    if (address is! String || address.trim().isEmpty) return null;
+    return PlaceLookupResult(venueName: address.trim());
   }
 
   EmployeeLocation? _employeeLocationFromJson(
@@ -277,6 +284,13 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     if (todaySessions.isNotEmpty) {
       final first = todaySessions.first;
       final latest = todaySessions.last;
+      AttendanceHistoryRecord? storedToday;
+      for (final record in records) {
+        if (_sameDay(record.date, first.checkInAt)) {
+          storedToday = record;
+          break;
+        }
+      }
       records.removeWhere((record) => _sameDay(record.date, first.checkInAt));
       records.add(
         AttendanceHistoryRecord(
@@ -297,8 +311,12 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
           checkOutAt: latest.checkOutAt,
           checkInLocation: first.checkInLocation,
           checkOutLocation: latest.checkOutLocation,
-          checkInLocationName: first.checkInPlace?.primaryLabel,
-          checkOutLocationName: latest.checkOutPlace?.primaryLabel,
+          checkInLocationName:
+              first.checkInPlace?.primaryLabel ??
+              storedToday?.checkInLocationName,
+          checkOutLocationName:
+              latest.checkOutPlace?.primaryLabel ??
+              storedToday?.checkOutLocationName,
         ),
       );
     }
@@ -531,7 +549,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
             title: const Text('Late check-in'),
             content: Text(
               standby
-                  ? 'Standby check-in is 9:00 AM to 6:00 PM. Outside those hours this check-in needs Level 3 or Level 4 approval.'
+                  ? 'Standby check-in is 9:00 AM to 6:00 PM. Outside those hours this check-in needs GM or CEO approval.'
                   : 'Attendance check-in is 9:00 AM to 11:00 AM. After 11:00 AM this check-in needs GM, Admin, or Director approval.',
             ),
             actions: [
@@ -1705,27 +1723,41 @@ class _SelectedDayDetails extends StatelessWidget {
             _DetailRow(
               icon: Icons.location_on_outlined,
               label: 'Check-in location',
-              value:
-                  live?.checkInPlace?.primaryLabel ??
-                  record?.checkInLocationName ??
-                  'Location unavailable',
+              value: _historyLocation(
+                live?.checkInPlace?.primaryLabel ?? record?.checkInLocationName,
+                checkInLocation ?? record?.checkInLocation,
+              ),
             ),
             if (live?.checkOutAt != null || record?.checkOutAt != null)
               _DetailRow(
                 icon: Icons.place_outlined,
                 label: 'Check-out location',
-                value:
-                    live?.checkOutPlace?.primaryLabel ??
-                    record?.checkOutLocationName ??
-                    'Location unavailable',
+                value: _historyLocation(
+                  live?.checkOutPlace?.primaryLabel ??
+                      record?.checkOutLocationName,
+                  live?.checkOutLocation ?? record?.checkOutLocation,
+                ),
               ),
             if (checkInLocation != null || record?.checkInLocation != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  'GPS ${(checkInLocation ?? record!.checkInLocation!).latitude.toStringAsFixed(5)}, '
+                  'GPS in ${(checkInLocation ?? record!.checkInLocation!).latitude.toStringAsFixed(5)}, '
                   '${(checkInLocation ?? record!.checkInLocation!).longitude.toStringAsFixed(5)} · '
                   '±${(checkInLocation ?? record!.checkInLocation!).accuracyMeters.toStringAsFixed(0)} m',
+                  style: TextStyle(
+                    color: AppColors.white.withValues(alpha: 0.48),
+                    fontSize: 10,
+                  ),
+                ),
+              ),
+            if ((live?.checkOutLocation ?? record?.checkOutLocation) != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'GPS out ${(live?.checkOutLocation ?? record!.checkOutLocation!).latitude.toStringAsFixed(5)}, '
+                  '${(live?.checkOutLocation ?? record!.checkOutLocation!).longitude.toStringAsFixed(5)} · '
+                  '±${(live?.checkOutLocation ?? record!.checkOutLocation!).accuracyMeters.toStringAsFixed(0)} m',
                   style: TextStyle(
                     color: AppColors.white.withValues(alpha: 0.48),
                     fontSize: 10,
@@ -2282,17 +2314,44 @@ class _HistoryRecordTile extends StatelessWidget {
                     fontSize: 10,
                   ),
                 ),
-                if (record.checkInLocationName != null ||
-                    record.checkOutLocationName != null) ...[
+                if (record.checkInAt != null ||
+                    record.checkInLocation != null ||
+                    record.checkOutLocation != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    '${record.checkInLocationName ?? 'Location unavailable'}'
-                    ' · ${record.checkOutLocationName ?? 'Location unavailable'}',
+                    'In: ${_historyLocation(record.checkInLocationName, record.checkInLocation)}',
                     style: TextStyle(
                       color: AppColors.white.withValues(alpha: 0.46),
                       fontSize: 9,
                     ),
                   ),
+                  Text(
+                    'Out: ${_historyLocation(record.checkOutLocationName, record.checkOutLocation)}',
+                    style: TextStyle(
+                      color: AppColors.white.withValues(alpha: 0.46),
+                      fontSize: 9,
+                    ),
+                  ),
+                  if (record.checkInLocation != null)
+                    Text(
+                      'GPS in ${record.checkInLocation!.latitude.toStringAsFixed(5)}, '
+                      '${record.checkInLocation!.longitude.toStringAsFixed(5)}'
+                      ' · ±${record.checkInLocation!.accuracyMeters.toStringAsFixed(0)} m',
+                      style: TextStyle(
+                        color: AppColors.white.withValues(alpha: 0.4),
+                        fontSize: 9,
+                      ),
+                    ),
+                  if (record.checkOutLocation != null)
+                    Text(
+                      'GPS out ${record.checkOutLocation!.latitude.toStringAsFixed(5)}, '
+                      '${record.checkOutLocation!.longitude.toStringAsFixed(5)}'
+                      ' · ±${record.checkOutLocation!.accuracyMeters.toStringAsFixed(0)} m',
+                      style: TextStyle(
+                        color: AppColors.white.withValues(alpha: 0.4),
+                        fontSize: 9,
+                      ),
+                    ),
                 ],
               ],
             ),
@@ -2417,16 +2476,41 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
   static const _categories = ['Transport', 'Food', 'Purchases', 'Other'];
 
   final _picker = ImagePicker();
-  final _advanceController = TextEditingController();
   final List<_ExpenseDraft> _drafts = [];
   _ExpenseType? _expenseType;
   bool _noExpenses = false;
   bool _isSubmitting = false;
+  bool _loadingAdvance = true;
+  bool _advanceLoadFailed = false;
+  double _advanceBalance = 0;
   String? _validationError;
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(_loadAdvance());
+  }
+
+  Future<void> _loadAdvance() async {
+    try {
+      final balance = await widget.expenseService.fetchMyAdvance();
+      if (!mounted) return;
+      setState(() {
+        _advanceBalance = balance;
+        _loadingAdvance = false;
+        _advanceLoadFailed = false;
+      });
+    } on ApiException {
+      if (!mounted) return;
+      setState(() {
+        _loadingAdvance = false;
+        _advanceLoadFailed = true;
+      });
+    }
+  }
+
+  @override
   void dispose() {
-    _advanceController.dispose();
     for (final draft in _drafts) {
       draft.dispose();
     }
@@ -2434,8 +2518,8 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
   }
 
   double get _advance {
-    final amount = double.tryParse(_advanceController.text.trim());
-    return amount != null && amount > 0 ? amount : 0;
+    if (_advanceBalance <= 0 || _total <= 0) return 0;
+    return _advanceBalance < _total ? _advanceBalance : _total;
   }
 
   double get _total => _drafts.fold(0, (total, draft) {
@@ -2573,18 +2657,6 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
     }
     if (_drafts.isEmpty) {
       setState(() => _validationError = 'Add at least one expense entry.');
-      return;
-    }
-    final advanceText = _advanceController.text.trim();
-    if (advanceText.isNotEmpty && double.tryParse(advanceText) == null) {
-      setState(() => _validationError = 'Enter a valid company advance amount.');
-      return;
-    }
-    if (_advance > _total) {
-      setState(
-        () => _validationError =
-            'The company advance cannot be more than the expense total.',
-      );
       return;
     }
     for (final draft in _drafts) {
@@ -2873,29 +2945,24 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('company-advance'),
-                  controller: _advanceController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(13),
+                  decoration: BoxDecoration(
+                    color: AppColors.black.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
-                  ],
-                  style: const TextStyle(color: AppColors.white),
-                  decoration: _entryDecoration(
-                    'Company advance received (PKR)',
-                    prefixText: 'PKR ',
-                  ),
-                  onChanged: (_) => setState(() => _validationError = null),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'If the company already gave cash, enter it here. '
-                  'It is subtracted from the expense and shown to admin.',
-                  style: TextStyle(
-                    color: AppColors.white.withValues(alpha: 0.48),
-                    fontSize: 10,
+                  child: Text(
+                    _loadingAdvance
+                        ? 'Advance balance · loading…'
+                        : _advanceLoadFailed
+                        ? 'Advance balance · saved account balance will be used'
+                        : 'Advance balance · PKR ${_advanceBalance.toStringAsFixed(2)} already given',
+                    style: const TextStyle(
+                      color: AppColors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -2927,17 +2994,12 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
                     ],
                   ),
                 ),
-                if (_advance > _total) ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'The company advance cannot be more than the expense total. This expense cannot be submitted.',
-                    style: TextStyle(color: Color(0xFFFF8D8D), fontSize: 12),
-                  ),
-                ] else if (_advance > 0) ...[
+                if (_advance > 0 || _advanceBalance > 0) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'Advance PKR ${_advance.toStringAsFixed(2)} · payable PKR '
-                    '${(_total - _advance).toStringAsFixed(2)}',
+                    'Advance deducted PKR ${_advance.toStringAsFixed(2)} · '
+                    'payable PKR ${(_total - _advance).clamp(0, _total).toStringAsFixed(2)} · '
+                    'remaining PKR ${(_advanceBalance - _advance).clamp(0, _advanceBalance).toStringAsFixed(2)}',
                     style: const TextStyle(color: AppColors.white, fontSize: 12),
                   ),
                 ],
@@ -2974,9 +3036,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
               ],
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: _noExpenses || _isSubmitting || _advance > _total
-                    ? null
-                    : _submitExpense,
+                onPressed: _noExpenses || _isSubmitting ? null : _submitExpense,
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.primaryPurple,
                   padding: const EdgeInsets.symmetric(vertical: 14),
@@ -3474,6 +3534,15 @@ String _weekLabel(DateTime date) {
   final end = start.add(const Duration(days: 6));
   return '${_shortMonthNames[start.month - 1]} ${start.day} – '
       '${_shortMonthNames[end.month - 1]} ${end.day}, ${end.year}';
+}
+
+String _historyLocation(String? name, EmployeeLocation? location) {
+  if (name != null && name.trim().isNotEmpty) return name.trim();
+  if (location != null) {
+    return '${location.latitude.toStringAsFixed(5)}, '
+        '${location.longitude.toStringAsFixed(5)}';
+  }
+  return 'Location unavailable';
 }
 
 String _fullDate(DateTime date) =>

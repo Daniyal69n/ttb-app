@@ -123,9 +123,9 @@ class _SplashScreenState extends State<SplashScreen>
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final logoHeight = (constraints.maxHeight * 0.23).clamp(
-                    112.0,
-                    170.0,
+                  final logoHeight = (constraints.maxHeight * 0.18).clamp(
+                    96.0,
+                    132.0,
                   );
 
                   return SizedBox(

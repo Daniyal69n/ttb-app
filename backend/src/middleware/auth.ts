@@ -43,12 +43,51 @@ export function requireRoles(...roles: string[]) {
   };
 }
 
-export const dutyNames = ["store", "tentativeSheet", "leaveApproval", "hsse", "expenseControl"] as const;
+export const dutyNames = [
+  "store",
+  "tentativeSheet",
+  "leaveApproval",
+  "employeeLeave",
+  "staffLeave",
+  "hsse",
+  "expenseControl",
+  "dailyReports",
+  "accountApproval",
+  "deviceBinding",
+  "securityLogs",
+  "lateCheckIn",
+  "attendanceSheet",
+  "downloadRecords",
+  "employeeAttendance",
+  "staffAttendance",
+  "attendanceCalendar",
+  "gpsRecords",
+  "missingCheckOut",
+  "lwpRecords",
+  "attendanceReports",
+] as const;
 
-export function allowRoleOrDuty(roles: string[], duty: (typeof dutyNames)[number]) {
+export type DutyName = (typeof dutyNames)[number];
+
+export const attendanceDuties = [
+  "employeeAttendance",
+  "staffAttendance",
+  "attendanceCalendar",
+  "gpsRecords",
+  "missingCheckOut",
+  "lwpRecords",
+  "attendanceReports",
+] as const;
+
+export function hasAnyDuty(req: Request, duties: readonly string[]) {
+  return duties.some((duty) => req.auth?.authorities.includes(duty));
+}
+
+export function allowRoleOrDuty(roles: string[], duty: DutyName | readonly DutyName[]) {
+  const duties = Array.isArray(duty) ? duty : [duty];
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.auth) return fail(res, 403, "Insufficient permissions", "FORBIDDEN");
-    if (roles.includes(req.auth.role) || req.auth.authorities.includes(duty)) return next();
+    if (roles.includes(req.auth.role) || hasAnyDuty(req, duties)) return next();
     return fail(res, 403, "Insufficient permissions", "FORBIDDEN");
   };
 }

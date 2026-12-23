@@ -185,6 +185,15 @@ Future<void> _pumpLeaveScreen(
   await tester.pumpAndSettle();
 }
 
+Future<void> _reveal(WidgetTester tester, Finder finder) async {
+  for (var attempt = 0; attempt < 12 && finder.evaluate().isEmpty; attempt++) {
+    await tester.drag(find.byType(ListView).first, const Offset(0, -280));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   test('leave categories are exactly CL, SL, EOL, and STL', () {
     expect(LeaveType.values.map((type) => type.code), [
@@ -278,6 +287,26 @@ void main() {
           _overview(canViewTeam: true, canApprove: true),
         ),
       );
+      expect(find.text('Team Leaves'), findsNothing);
+      expect(find.text('Leave Approvals'), findsNothing);
+      expect(find.text('Apply Leave'), findsOneWidget);
+      expect(find.text('Policy'), findsNothing);
+
+      await _pumpLeaveScreen(
+        tester,
+        session: AuthSession(
+          user: AuthUser(
+            id: 'employee-42',
+            email: 'employee@example.com',
+            displayName: 'Ayesha Khan',
+            role: UserRole.gmAdministrator,
+            authorities: const {'employeeLeave'},
+          ),
+        ),
+        service: _FakeLeaveService(
+          _overview(canViewTeam: true, canApprove: true),
+        ),
+      );
       expect(find.text('Team Leaves'), findsOneWidget);
       expect(find.text('Leave Approvals'), findsOneWidget);
       expect(find.text('Apply Leave'), findsOneWidget);
@@ -356,7 +385,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Level 4 Leave Policy'), findsOneWidget);
+    expect(find.text('CEO Leave Policy'), findsOneWidget);
   });
 
   testWidgets('configured service receives confirmed valid leave draft', (
@@ -391,7 +420,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('From Date'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
+    await tester.tap(find.text('Select'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'Personal appointment');
     await tester.drag(find.byType(ListView).at(2), const Offset(0, -350));
@@ -442,18 +471,18 @@ void main() {
     expect(find.text('Policy'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Policy'));
     await tester.pumpAndSettle();
-    expect(find.text('Level 4 Leave Policy'), findsOneWidget);
+    expect(find.text('CEO Leave Policy'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).at(0), '12');
     await tester.enterText(find.byType(TextFormField).at(1), '10');
     await tester.enterText(find.byType(TextFormField).at(2), '18');
     await tester.enterText(find.byType(TextFormField).at(3), '2026-01-01');
-    await tester.drag(find.byType(ListView).last, const Offset(0, -450));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Activate leave policy'));
+    expect(find.text('Holiday calendar'), findsOneWidget);
+    await _reveal(tester, find.text('Activate leave policy'));
     await tester.tap(find.text('Activate leave policy'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Save and activate'));
+    await _reveal(tester, find.text('Save and activate'));
     await tester.tap(find.text('Save and activate'));
     await tester.pumpAndSettle();
 
@@ -508,10 +537,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Apply for Leave'), findsOneWidget);
       expect(find.text('Available balance unavailable'), findsOneWidget);
-      expect(find.text('Submit Application'), findsOneWidget);
-
       await tester.drag(find.byType(ListView).last, const Offset(0, -450));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Submit Application'));
+      expect(find.text('Submit Application'), findsOneWidget);
       await tester.tap(find.text('Submit Application'));
       await tester.pump(const Duration(milliseconds: 100));
       expect(

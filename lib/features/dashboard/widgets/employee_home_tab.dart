@@ -5,6 +5,7 @@ import '../../auth/models/auth_session.dart';
 import '../models/employee_dashboard_data.dart';
 import '../models/employee_location.dart';
 import '../models/offline_place.dart';
+import '../screens/my_issued_items_screen.dart';
 import '../services/employee_dashboard_data_service.dart';
 import 'dashboard_analytics_charts.dart';
 import 'notification_popup_host.dart';
@@ -47,6 +48,8 @@ class EmployeeHomeTab extends StatefulWidget {
 class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
   late int _selectedMonth;
   late Stream<EmployeeDashboardData> _dashboardData;
+  bool _showAllClaims = false;
+  bool _showAllReports = false;
 
   @override
   void initState() {
@@ -87,6 +90,16 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
                   _buildWelcomeHeader(context),
                   const SizedBox(height: 18),
                   ExtraDutiesCard(session: widget.session),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const MyIssuedItemsScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.inventory_2_outlined),
+                    label: const Text('My issued items'),
+                  ),
                   if (snapshot.hasError) ...[
                     const SizedBox(height: 16),
                     _DataErrorCard(error: snapshot.error),
@@ -745,9 +758,24 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
                       const _EmptyChartState(
                         message: 'No recent expense claims are available.',
                       )
-                    else
-                      for (final claim in expenses.recentClaims.take(4))
+                    else ...[
+                      for (final claim in expenses.recentClaims.take(
+                        _showAllClaims ? expenses.recentClaims.length : 4,
+                      ))
                         _RecentExpenseClaimTile(claim: claim),
+                      if (expenses.recentClaims.length > 4)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: () => setState(
+                              () => _showAllClaims = !_showAllClaims,
+                            ),
+                            child: Text(
+                              _showAllClaims ? 'Show less' : 'Show more',
+                            ),
+                          ),
+                        ),
+                    ],
                   ],
                 ),
         ),
@@ -883,9 +911,24 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
                       const _EmptyChartState(
                         message: 'No submitted reports are available.',
                       )
-                    else
-                      for (final report in reports.recentReports.take(3))
+                    else ...[
+                      for (final report in reports.recentReports.take(
+                        _showAllReports ? reports.recentReports.length : 3,
+                      ))
                         _RecentReportTile(report: report),
+                      if (reports.recentReports.length > 3)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: () => setState(
+                              () => _showAllReports = !_showAllReports,
+                            ),
+                            child: Text(
+                              _showAllReports ? 'Show less' : 'Show more',
+                            ),
+                          ),
+                        ),
+                    ],
                   ],
                 ),
         ),
@@ -1234,13 +1277,36 @@ class _ChartLegend extends StatelessWidget {
   }
 }
 
-class _MonthlyAttendanceBreakdown extends StatelessWidget {
+class _MonthlyAttendanceBreakdown extends StatefulWidget {
   const _MonthlyAttendanceBreakdown({required this.summary});
 
   final MonthlyAttendanceSummary summary;
 
   @override
+  State<_MonthlyAttendanceBreakdown> createState() =>
+      _MonthlyAttendanceBreakdownState();
+}
+
+class _MonthlyAttendanceBreakdownState
+    extends State<_MonthlyAttendanceBreakdown> {
+  static const _previewCount = 4;
+  bool _showAll = false;
+
+  MonthlyAttendanceSummary get summary => widget.summary;
+
+  @override
+  void didUpdateWidget(covariant _MonthlyAttendanceBreakdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.summary.month != widget.summary.month) {
+      _showAll = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final records = [...summary.records]
+      ..sort((left, right) => right.date.compareTo(left.date));
+    final visible = _showAll ? records : records.take(_previewCount);
     return Column(
       children: [
         _BreakdownRow(
@@ -1280,14 +1346,22 @@ class _MonthlyAttendanceBreakdown extends StatelessWidget {
             ),
           ),
         ),
-        if (summary.records.isEmpty)
+        if (records.isEmpty)
           const _EmptyChartState(
             message:
                 'Daily attendance records are not available for this month.',
           )
-        else
-          for (final record in summary.records)
-            _AttendanceHistoryTile(record: record),
+        else ...[
+          for (final record in visible) _AttendanceHistoryTile(record: record),
+          if (records.length > _previewCount)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() => _showAll = !_showAll),
+                child: Text(_showAll ? 'Show less' : 'Show more'),
+              ),
+            ),
+        ],
       ],
     );
   }
@@ -1472,7 +1546,13 @@ class _RecentExpenseClaimTile extends StatelessWidget {
         ),
       ),
       subtitle: Text(
-        [if (claim.category != null) claim.category!, date].join(' · '),
+        [
+          if (claim.category != null) claim.category!,
+          date,
+          if (claim.advanceApplied > 0)
+            'Advance PKR ${claim.advanceApplied.toStringAsFixed(2)}'
+            ' · payable PKR ${claim.payableAmount.toStringAsFixed(2)}',
+        ].join(' · '),
         style: TextStyle(
           color: AppColors.white.withValues(alpha: 0.54),
           fontSize: 10,

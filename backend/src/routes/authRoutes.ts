@@ -15,7 +15,7 @@ import {
 } from "@simplewebauthn/server";
 import { v2 as cloudinary } from "cloudinary";
 import { cloudinarySdkConfig, env } from "../config/env.js";
-import { requireAuth, requireRoles } from "../middleware/auth.js";
+import { dutyNames, requireAuth, requireRoles, allowRoleOrDuty } from "../middleware/auth.js";
 import { AccountApproval, AuditLog, DeviceChallenge, Notification, RegisteredDevice, DeviceBindingRequest, Roles, User } from "../models/core.js";
 import { accessToken, hashPassword, isCurrentAuthVersion, refreshToken, verifyPassword } from "../services/authService.js";
 import { nextEmployeeCode } from "../services/employeeIds.js";
@@ -178,8 +178,8 @@ authRoutes.post("/register", registrationLimiter, async (req, res) => {
   }
   const approval = await AccountApproval.create({ user: user._id, requestedRole: user.role, status: "Pending" });
   const approvers = await User.find({
-    role: { $in: ["GM Admin", "CEO Super Admin"] },
     status: "Approved",
+    $or: [{ role: "CEO Super Admin" }, { grantedAuthorities: "accountApproval" }],
   }).select("_id");
   await Notification.create([
     {
@@ -880,7 +880,7 @@ authRoutes.post("/users/admins", requireAuth, requireRoles("CEO Super Admin"), a
     employeeId: await nextEmployeeCode(),
     passwordHash: await hashPassword(password),
     status: "Approved",
-    grantedAuthorities: fields.role === "GM Admin" ? ["expenseControl"] : [],
+    grantedAuthorities: [],
     profile: { photo: photoRecord },
   });
   await AccountApproval.create({
@@ -961,7 +961,7 @@ authRoutes.get("/duty-grants", requireAuth, requireRoles("CEO Super Admin"), asy
 authRoutes.patch("/users/:id/authorities", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid account ID", "VALIDATION_ERROR");
   const parsed = z.object({
-    authorities: z.array(z.enum(["store", "tentativeSheet", "leaveApproval", "hsse", "expenseControl"])).max(5),
+    authorities: z.array(z.enum(dutyNames)).max(dutyNames.length),
   }).strict().safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Choose a valid extra duty", "VALIDATION_ERROR");
   const authorities = [...new Set(parsed.data.authorities)];
@@ -981,11 +981,27 @@ authRoutes.patch("/users/:id/authorities", requireAuth, requireRoles("CEO Super 
     device: req.auth!.deviceId,
   });
   const dutyLabels: Record<string, string> = {
-    store: "Store",
+    store: "Store Management",
     tentativeSheet: "Tentative sheet",
     leaveApproval: "Leave approval",
+    employeeLeave: "Employee Leave Approvals",
+    staffLeave: "Staff Leave Approvals",
     hsse: "HSSE",
-    expenseControl: "Expense approve, reject, and pay",
+    expenseControl: "Expense Claims",
+    dailyReports: "Daily Work Reports",
+    accountApproval: "Account Approval Requests",
+    deviceBinding: "Device Approval Requests",
+    securityLogs: "Security Logs",
+    lateCheckIn: "Late Check-in Approvals",
+    attendanceSheet: "Monthly Attendance Sheet",
+    downloadRecords: "Download Records",
+    employeeAttendance: "Employee Attendance",
+    staffAttendance: "Staff Attendance",
+    attendanceCalendar: "Attendance Calendar",
+    gpsRecords: "GPS Location Records",
+    missingCheckOut: "Missing Check-out Review",
+    lwpRecords: "LWP Records",
+    attendanceReports: "Attendance Reports",
   };
   await Notification.create({
     recipient: target._id,
@@ -1078,12 +1094,6 @@ authRoutes.patch("/users/:id", requireAuth, requireRoles("CEO Super Admin"), asy
     $inc: { authVersion: 1 },
     $unset: { refreshTokenHash: 1 },
   };
-  if (changes.role === "GM Admin" && target.role !== "GM Admin") {
-    accountUpdate.$addToSet = { grantedAuthorities: "expenseControl" };
-  }
-  if (changes.role && changes.role !== "GM Admin" && target.role === "GM Admin") {
-    accountUpdate.$pull = { grantedAuthorities: "expenseControl" };
-  }
   const updated = await User.findOneAndUpdate(
     { _id: target._id, ...versionMatch },
     accountUpdate,
@@ -1271,7 +1281,7 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
   }
 });
 
-authRoutes.get("/approvals/accounts", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (req, res) => {
+authRoutes.get("/approvals/accounts", requireAuth, allowRoleOrDuty(["CEO Super Admin"], "accountApproval"), async (req, res) => {
   const query: Record<string, unknown> = { status: "Pending" };
   const { role } = req.query;
   if (role) query.requestedRole = role;
@@ -1279,7 +1289,7 @@ authRoutes.get("/approvals/accounts", requireAuth, requireRoles("CEO Super Admin
   return ok(res, items);
 });
 
-authRoutes.post("/approvals/accounts/:id", requireAuth, requireRoles("CEO Super Admin", "GM Admin"), async (req, res) => {
+authRoutes.post("/approvals/accounts/:id", requireAuth, allowRoleOrDuty(["CEO Super Admin"], "accountApproval"), async (req, res) => {
   const parsed = z.object({ decision: z.enum(["Approved", "Rejected"]), reason: z.string().optional() }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Decision or reason is invalid", "VALIDATION_ERROR");
   const approval = await AccountApproval.findOne({ _id: req.params.id, status: "Pending" });

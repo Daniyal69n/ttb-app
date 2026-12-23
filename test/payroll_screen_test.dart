@@ -180,7 +180,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Level 4 access is required.'), findsOneWidget);
+    expect(find.text('CEO access is required.'), findsOneWidget);
     expect(find.text('PKR 30000.00'), findsNothing);
   });
 

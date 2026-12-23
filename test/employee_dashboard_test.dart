@@ -912,6 +912,9 @@ void main() {
         find.byKey(const ValueKey('expense-amount-1')),
         '800',
       );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('expense-category-1')),
+      );
       await tester.tap(find.byKey(const ValueKey('expense-category-1')));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Food').last);

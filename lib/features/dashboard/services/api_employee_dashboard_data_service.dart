@@ -203,6 +203,12 @@ AttendanceHistoryRecord _attendanceRecord(Map<String, dynamic> day) {
     checkOutLocation: last == null || checkOutAt == null
         ? null
         : _location(last['checkOutLocation'], checkOutAt),
+    checkInLocationName: first == null
+        ? null
+        : _locationName(first['checkInLocation']),
+    checkOutLocationName: last == null || checkOutAt == null
+        ? null
+        : _locationName(last['checkOutLocation']),
   );
 }
 
@@ -219,6 +225,17 @@ EmployeeLocation? _location(Object? value, DateTime capturedAt) {
     accuracyMeters: accuracy is num ? accuracy.toDouble() : 0,
     capturedAt: capturedAt,
   );
+}
+
+String? _locationName(Object? value) {
+  if (value is! Map) return null;
+  final address = value['address'];
+  if (address is String && address.trim().isNotEmpty) return address.trim();
+  if (value['latitude'] is num && value['longitude'] is num) {
+    return '${(value['latitude'] as num).toStringAsFixed(5)}, '
+        '${(value['longitude'] as num).toStringAsFixed(5)}';
+  }
+  return null;
 }
 
 Map<String, double> _approvedLeaveWeights(
@@ -301,6 +318,7 @@ ExpenseSummary _expenseSummary(
         category: category,
         amount: amount.toDouble(),
         submittedAt: createdAt,
+        advanceApplied: (item['advanceApplied'] as num?)?.toDouble() ?? 0,
         status: switch (status) {
           'Approved' || 'Paid' => ExpenseClaimStatus.approved,
           'Rejected' => ExpenseClaimStatus.rejected,
@@ -343,7 +361,7 @@ ExpenseSummary _expenseSummary(
     rejectedClaims: rejected,
     months: months,
     categories: categoryItems,
-    recentClaims: recent.take(4).toList(growable: false),
+    recentClaims: recent.toList(growable: false),
   );
 }
 
@@ -407,7 +425,7 @@ DailyReportSummary _reportSummary(
     pendingReports: pending,
     reviewedReports: reviewed,
     months: monthItems,
-    recentReports: recent.take(4).toList(growable: false),
+    recentReports: recent.toList(growable: false),
     weeklyActivity: weekly,
   );
 }

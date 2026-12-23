@@ -135,7 +135,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 10),
-                                    const Center(child: TtbLogo(height: 76)),
+                                    const Center(child: TtbLogo(height: 78)),
                                     const SizedBox(height: 28),
                                     const Text(
                                       'Reset your password',

@@ -436,10 +436,7 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
   void _openRoleTools() {
     final session = widget.session;
     final Widget screen = switch (session.user.role) {
-      UserRole.gmAdministrator => GmAdminDashboardScreen(
-        session: session,
-        leaveService: widget.leaveManagementService,
-      ),
+      UserRole.gmAdministrator => GmAdminDashboardScreen(session: session),
       UserRole.storeKeeper => StoreKeeperScreen(session: session),
       UserRole.administrator => TentativeSheetManagementScreen(
         session: session,
@@ -565,7 +562,7 @@ class _EmployeeDashboardScreenState extends State<EmployeeDashboardScreen>
                   const NavigationDestination(
                     icon: Icon(Icons.admin_panel_settings_outlined),
                     selectedIcon: Icon(Icons.admin_panel_settings),
-                    label: 'Level 3',
+                    label: 'Duties',
                   ),
                 if (widget.session.user.role == UserRole.storeKeeper)
                   const NavigationDestination(

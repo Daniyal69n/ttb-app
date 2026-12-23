@@ -136,7 +136,7 @@ class _RecordsPickerState extends State<_RecordsPicker> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Choose what to include and the date range. Attendance, leave, and expenses use those dates. Accounts and inventory are the current lists.',
+          'Choose what to include and the date range. Attendance, leave, expenses, and issued inventory use those dates. Account and stock totals are the current lists.',
           style: TextStyle(color: AppColors.white),
         ),
         const SizedBox(height: 12),
@@ -199,10 +199,11 @@ Future<void> downloadAttendanceSheet(BuildContext context) async {
     final ids = choice.ids.join(',');
     final bytes = await ApiClient.instance.getBytes(
       '/exports/attendance-sheet?year=${choice.year}&month=${choice.month}'
-      '&scope=${choice.scope}${ids.isEmpty ? '' : '&ids=$ids'}',
+      '&scope=${choice.scope}&from=${choice.from}&to=${choice.to}'
+      '${ids.isEmpty ? '' : '&ids=$ids'}',
     );
     final name =
-        'monthly-attendance-${choice.year}-${choice.month.toString().padLeft(2, '0')}.xlsx';
+        'monthly-attendance-${choice.year}-${choice.month.toString().padLeft(2, '0')}-${choice.from}-to-${choice.to}.xlsx';
     final saved = await FilePicker.saveFile(
       dialogTitle: 'Save monthly attendance',
       fileName: name,
@@ -238,12 +239,16 @@ class _AttendanceChoice {
     required this.month,
     required this.scope,
     required this.ids,
+    required this.from,
+    required this.to,
   });
 
   final int year;
   final int month;
   final String scope;
   final List<String> ids;
+  final String from;
+  final String to;
 }
 
 class _AttendancePerson {
@@ -268,11 +273,54 @@ class _AttendanceSheetPicker extends StatefulWidget {
 class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
   late int _year = DateTime.now().year;
   late int _month = DateTime.now().month;
+  late DateTime _from = DateTime(_year, _month, 1);
+  late DateTime _to = _monthEnd(_year, _month);
   String _scope = 'all';
   List<_AttendancePerson> _people = const [];
   final Set<String> _selected = {};
   bool _loading = true;
   String? _error;
+
+  DateTime _monthEnd(int year, int month) {
+    final last = DateTime(year, month + 1, 0);
+    final today = DateTime.now();
+    if (year == today.year && month == today.month && last.isAfter(today)) {
+      return DateTime(today.year, today.month, today.day);
+    }
+    return last;
+  }
+
+  void _resetDates() {
+    _from = DateTime(_year, _month, 1);
+    _to = _monthEnd(_year, _month);
+  }
+
+  Future<void> _pickDate(bool start) async {
+    final first = DateTime(_year, _month, 1);
+    final last = DateTime(_year, _month + 1, 0);
+    final initial = start ? _from : _to;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(first)
+          ? first
+          : initial.isAfter(last)
+          ? last
+          : initial,
+      firstDate: first,
+      lastDate: last,
+      currentDate: DateTime.now(),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (start) {
+        _from = picked;
+        if (_from.isAfter(_to)) _to = _from;
+      } else {
+        _to = picked;
+        if (_to.isBefore(_from)) _from = _to;
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -315,6 +363,8 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
         month: _month,
         scope: _scope,
         ids: _scope == 'selected' ? _selected.toList() : const [],
+        from: _dateKey(_from),
+        to: _dateKey(_to),
       ),
     );
   }
@@ -343,7 +393,7 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Text(
-                  'Colors match the attendance legend: WS, LWP, CL, SL, H, SB, STL, EOL.',
+                  'Colors match the attendance legend: WS, LWP, CL, SL, H, SB, STL, EOL. Choose dates to show only that range.',
                   style: TextStyle(color: AppColors.white, fontSize: 12),
                 ),
               ),
@@ -360,7 +410,12 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                             DropdownMenuItem(value: month, child: Text(months[month - 1])),
                         ],
                         onChanged: (value) {
-                          if (value != null) setState(() => _month = value);
+                          if (value != null) {
+                            setState(() {
+                              _month = value;
+                              _resetDates();
+                            });
+                          }
                         },
                       ),
                     ),
@@ -372,8 +427,33 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                           DropdownMenuItem(value: year, child: Text('$year')),
                       ],
                       onChanged: (value) {
-                        if (value != null) setState(() => _year = value);
+                        if (value != null) {
+                          setState(() {
+                            _year = value;
+                            _resetDates();
+                          });
+                        }
                       },
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => _pickDate(true),
+                        child: Text('From ${_dateKey(_from)}'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => _pickDate(false),
+                        child: Text('To ${_dateKey(_to)}'),
+                      ),
                     ),
                   ],
                 ),
@@ -401,7 +481,7 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                         padding: const EdgeInsets.all(20),
                         child: Text(
                           _scope == 'admins'
-                              ? 'Downloads Level 3, Level 2, and Level 4 rows only.'
+                              ? 'Downloads GM, tentative sheet, store keeper, and CEO rows only.'
                               : 'Downloads every approved employee and admin.',
                           style: const TextStyle(color: AppColors.white),
                         ),

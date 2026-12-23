@@ -28,9 +28,13 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   final _issueFormKey = GlobalKey<FormState>();
   final _quantityController = TextEditingController();
   final _purposeController = TextEditingController();
+  final _personSearchController = TextEditingController();
   List<StoreInventoryItem> _items = const [];
   List<StoreEmployee> _employees = const [];
   List<StoreItemIssue> _issues = const [];
+  List<StoreItemIssue> _records = const [];
+  String _recordFilter = 'All';
+  int _visibleRecordCount = 5;
   String? _selectedItemId;
   String? _selectedEmployeeId;
   String _disposition = 'Returnable';
@@ -38,6 +42,21 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   int _selectedPage = 0;
   bool _isLoading = true;
   bool _isSaving = false;
+
+  List<StoreEmployee> get _visiblePeople {
+    final matches = _employees
+        .where((person) => person.matches(_personSearchController.text))
+        .toList();
+    final selectedId = _selectedEmployeeId;
+    if (selectedId != null &&
+        !matches.any((person) => person.id == selectedId)) {
+      matches.insertAll(
+        0,
+        _employees.where((person) => person.id == selectedId),
+      );
+    }
+    return matches;
+  }
 
   @override
   void initState() {
@@ -49,6 +68,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   void dispose() {
     _quantityController.dispose();
     _purposeController.dispose();
+    _personSearchController.dispose();
     super.dispose();
   }
 
@@ -63,11 +83,13 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
       final items = await widget.storeService.fetchItems();
       final employees = await widget.storeService.fetchEmployees();
       final issues = await widget.storeService.fetchOpenIssues();
+      final records = await widget.storeService.fetchIssues();
       if (!mounted) return;
       setState(() {
         _items = items;
         _employees = employees;
         _issues = issues;
+        _records = records;
         if (!items.any((item) => item.id == _selectedItemId)) {
           _selectedItemId = null;
         }
@@ -119,6 +141,22 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
         openingStock: values.openingStock,
       ),
       successMessage: 'Inventory item saved.',
+    );
+  }
+
+  Future<void> _showEditItemDialog(StoreInventoryItem item) async {
+    final values = await showDialog<_ItemDetails>(
+      context: context,
+      builder: (_) => _EditInventoryItemDialog(item: item),
+    );
+    if (values == null || !mounted) return;
+    await _runAction(
+      () => widget.storeService.updateItem(
+        itemId: item.id,
+        name: values.name,
+        description: values.description,
+      ),
+      successMessage: 'Inventory item updated.',
     );
   }
 
@@ -187,7 +225,8 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
       title: Text(switch (_selectedPage) {
         0 => 'Store Inventory',
         1 => 'Issue Items',
-        _ => 'Item Returns',
+        2 => 'Item Returns',
+        _ => 'Record',
       }),
       backgroundColor: AppColors.darkSurface,
       actions: [
@@ -239,7 +278,12 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
           Expanded(
             child: IndexedStack(
               index: _selectedPage,
-              children: [_inventoryPage(), _issuePage(), _returnsPage()],
+              children: [
+                _inventoryPage(),
+                _issuePage(),
+                _returnsPage(),
+                _recordsPage(),
+              ],
             ),
           ),
       ],
@@ -273,6 +317,11 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
           icon: Icon(Icons.assignment_return_outlined),
           selectedIcon: Icon(Icons.assignment_return_rounded),
           label: 'Returns',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.receipt_long_outlined),
+          selectedIcon: Icon(Icons.receipt_long_rounded),
+          label: 'Record',
         ),
       ],
     ),
@@ -311,6 +360,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                   ].join('\n'),
                 ),
                 isThreeLine: item.description.isNotEmpty,
+                onTap: _isSaving ? null : () => _showEditItemDialog(item),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -324,6 +374,14 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                         ),
                         const Text('usable'),
                       ],
+                    ),
+                    IconButton(
+                      tooltip: 'Edit item',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _isSaving
+                          ? null
+                          : () => _showEditItemDialog(item),
+                      icon: const Icon(Icons.edit_outlined),
                     ),
                     IconButton(
                       tooltip: 'Record stock in',
@@ -349,8 +407,9 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         _PageIntro(
-          title: 'Issue stock to an employee',
-          subtitle: 'Only approved employees and available stock are shown.',
+          title: 'Issue stock to a person',
+          subtitle:
+              'Approved employees, admins, and the CEO are shown. Search by name.',
         ),
         if (_items.isEmpty)
           const _EmptyState(
@@ -385,21 +444,32 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                 if (_employees.isEmpty)
                   const Align(
                     alignment: Alignment.centerLeft,
-                    child: Text('No approved employees are available.'),
+                    child: Text('No approved people are available.'),
                   )
-                else
+                else ...[
+                  TextField(
+                    key: const ValueKey('person-search'),
+                    controller: _personSearchController,
+                    decoration: const InputDecoration(
+                      labelText: 'Search name',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    key: ValueKey(
+                      '${_selectedEmployeeId ?? ''}-${_personSearchController.text}',
+                    ),
                     initialValue: _selectedEmployeeId,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Employee'),
-                    items: _employees
+                    decoration: const InputDecoration(labelText: 'Person'),
+                    items: _visiblePeople
                         .map(
-                          (employee) => DropdownMenuItem(
-                            value: employee.id,
+                          (person) => DropdownMenuItem(
+                            value: person.id,
                             child: Text(
-                              employee.employeeId == null
-                                  ? employee.name
-                                  : '${employee.name} (${employee.employeeId})',
+                              person.label,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -408,8 +478,9 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                     onChanged: (value) =>
                         setState(() => _selectedEmployeeId = value),
                     validator: (value) =>
-                        value == null ? 'Select an employee.' : null,
+                        _selectedEmployeeId == null ? 'Select a person.' : null,
                   ),
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _quantityController,
@@ -530,6 +601,96 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
     ),
   );
 
+  Widget _recordsPage() {
+    final records = _records.where((issue) {
+      return switch (_recordFilter) {
+        'Returnable' || 'Permanent' || 'Consumable' =>
+          issue.disposition == _recordFilter,
+        'Return' => issue.history.isNotEmpty || issue.returnedQuantity > 0,
+        _ => true,
+      };
+    }).toList();
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          const _PageIntro(
+            title: 'All store records',
+            subtitle: 'Returnable, permanent, and consumable records.',
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final filter in const [
+                'All',
+                'Returnable',
+                'Permanent',
+                'Consumable',
+              ])
+                ChoiceChip(
+                  label: Text(filter),
+                  selected: _recordFilter == filter,
+                  onSelected: (_) => setState(() {
+                    _recordFilter = filter;
+                    _visibleRecordCount = 5;
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (records.isEmpty)
+            const _EmptyState(
+              icon: Icons.receipt_long_outlined,
+              message: 'No records match this filter.',
+            )
+          else
+            ...records.take(_visibleRecordCount).map(
+              (issue) => Card(
+                color: AppColors.darkSurface,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        issue.itemName,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      Text(issue.employeeName),
+                      Text(
+                        issue.disposition == 'Returnable'
+                            ? '${issue.disposition}  •  Quantity ${issue.quantity}  •  ${issue.status}'
+                            : '${issue.disposition}  •  Quantity ${issue.quantity}',
+                      ),
+                      if (issue.purpose.isNotEmpty) Text(issue.purpose),
+                      if (issue.disposition == 'Returnable')
+                        Text(
+                          'Returned ${issue.returnedCount}  •  Damaged ${issue.damagedCount}  •  '
+                          'Lost ${issue.lostCount}  •  In use ${issue.outstanding}',
+                        ),
+                      for (final row in issue.history)
+                        Text(
+                          '${row.title}: ${row.quantity}'
+                          '${row.notes.isEmpty ? '' : ' · ${row.notes}'}',
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          if (records.length > _visibleRecordCount)
+            TextButton(
+              onPressed: () => setState(() => _visibleRecordCount = records.length),
+              child: const Text('Show more'),
+            ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _signOut() async {
     await const ApiAuthService().signOut();
     if (mounted) {
@@ -550,6 +711,13 @@ class _NewInventoryItem {
   final String name;
   final String description;
   final int openingStock;
+}
+
+class _ItemDetails {
+  const _ItemDetails({required this.name, required this.description});
+
+  final String name;
+  final String description;
 }
 
 class _ReturnDetails {
@@ -640,6 +808,81 @@ class _CreateInventoryItemDialogState
               name: _name.text.trim(),
               description: _description.text.trim(),
               openingStock: int.parse(_openingStock.text.trim()),
+            ),
+          );
+        },
+        child: const Text('Save item'),
+      ),
+    ],
+  );
+}
+
+class _EditInventoryItemDialog extends StatefulWidget {
+  const _EditInventoryItemDialog({required this.item});
+
+  final StoreInventoryItem item;
+
+  @override
+  State<_EditInventoryItemDialog> createState() =>
+      _EditInventoryItemDialogState();
+}
+
+class _EditInventoryItemDialogState extends State<_EditInventoryItemDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _description;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = TextEditingController(text: widget.item.name);
+    _description = TextEditingController(text: widget.item.description);
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Edit inventory item'),
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            controller: _name,
+            decoration: const InputDecoration(labelText: 'Item name'),
+            validator: _requiredText,
+            textCapitalization: TextCapitalization.words,
+          ),
+          TextFormField(
+            controller: _description,
+            decoration: const InputDecoration(
+              labelText: 'Description (optional)',
+            ),
+            textCapitalization: TextCapitalization.sentences,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (!_formKey.currentState!.validate()) return;
+          Navigator.pop(
+            context,
+            _ItemDetails(
+              name: _name.text.trim(),
+              description: _description.text.trim(),
             ),
           );
         },

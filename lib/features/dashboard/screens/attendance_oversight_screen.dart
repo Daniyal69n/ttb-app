@@ -46,7 +46,16 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
 
   bool get _isCeo => widget.session.user.role == UserRole.ceoSuperAdmin;
   bool get _hasAccess =>
-      _isCeo || widget.session.user.role == UserRole.gmAdministrator;
+      _isCeo ||
+      widget.session.user.hasAnyDuty(const [
+        'employeeAttendance',
+        'staffAttendance',
+        'attendanceCalendar',
+        'gpsRecords',
+        'missingCheckOut',
+        'lwpRecords',
+        'attendanceReports',
+      ]);
 
   @override
   void initState() {
@@ -151,7 +160,7 @@ class _AttendanceOversightScreenState extends State<AttendanceOversightScreen> {
             canCorrect:
                 record.userId != widget.session.user.id &&
                 (_isCeo ||
-                    (widget.session.user.role == UserRole.gmAdministrator &&
+                    (widget.session.user.hasDuty('missingCheckOut') &&
                         record.role != UserRole.gmAdministrator &&
                         record.role != UserRole.ceoSuperAdmin)),
             onCorrect: () => _correctCheckOut(record),
@@ -537,7 +546,7 @@ class _OverviewEmpty extends StatelessWidget {
   );
 }
 
-String _roleLabel(UserRole role) => role.levelLabel;
+String _roleLabel(UserRole role) => role.roleLabel;
 
 bool _sameMonth(DateTime first, DateTime second) =>
     first.year == second.year && first.month == second.month;

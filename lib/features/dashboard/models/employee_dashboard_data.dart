@@ -213,6 +213,7 @@ class ExpenseClaimSummary {
     required this.submittedAt,
     required this.status,
     this.category,
+    this.advanceApplied = 0,
   });
 
   final String title;
@@ -220,6 +221,10 @@ class ExpenseClaimSummary {
   final DateTime submittedAt;
   final ExpenseClaimStatus status;
   final String? category;
+  final double advanceApplied;
+
+  double get payableAmount =>
+      (amount - advanceApplied).clamp(0, amount).toDouble();
 }
 
 class MonthlyExpenseSummary {

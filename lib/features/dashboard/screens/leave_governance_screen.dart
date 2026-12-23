@@ -27,7 +27,12 @@ class _LeaveGovernanceScreenState extends State<LeaveGovernanceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_isCeo && widget.session.user.role != UserRole.gmAdministrator) {
+    if (!_isCeo &&
+        !widget.session.user.hasAnyDuty(const [
+          'leaveApproval',
+          'employeeLeave',
+          'staffLeave',
+        ])) {
       return const Scaffold(
         backgroundColor: AppColors.black,
         body: Center(
@@ -345,8 +350,8 @@ class _HierarchyNote extends StatelessWidget {
     ),
     child: Text(
       isCeo
-          ? 'Level 4 sees eligible pending requests and decision history, including Level 3 leave. First decision is final in this preview.'
-          : 'Level 3 can decide Level 1 and Level 2 leave. Level 3 leave is visible to Level 4 only.',
+          ? 'The CEO sees eligible pending requests and decision history, including GM leave. First decision is final in this preview.'
+          : 'The GM can decide employee, tentative sheet, and store keeper leave. GM leave is visible to the CEO only.',
       style: const TextStyle(color: AppColors.white, fontSize: 11),
     ),
   );
@@ -371,7 +376,7 @@ class _PreviewNotice extends StatelessWidget {
   );
 }
 
-String _roleLabel(UserRole role) => role.levelLabel;
+String _roleLabel(UserRole role) => role.roleLabel;
 
 String _date(DateTime date) =>
     '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';

@@ -35,6 +35,28 @@ class _MemoryStoreService extends ApiStoreService {
   Future<List<StoreItemIssue>> fetchOpenIssues() async => List.of(issues);
 
   @override
+  Future<List<StoreItemIssue>> fetchIssues() async => List.of(issues);
+
+  @override
+  Future<void> updateItem({
+    required String itemId,
+    required String name,
+    required String description,
+  }) async {
+    final itemIndex = items.indexWhere((item) => item.id == itemId);
+    final item = items[itemIndex];
+    items[itemIndex] = StoreInventoryItem(
+      id: item.id,
+      name: name,
+      description: description,
+      usableStock: item.usableStock,
+      damagedStock: item.damagedStock,
+      lostStock: item.lostStock,
+      inUseStock: item.inUseStock,
+    );
+  }
+
+  @override
   Future<void> issueItem({
     required String itemId,
     required String employeeId,
@@ -136,6 +158,8 @@ void main() {
     await tester.tap(find.byType(DropdownButtonFormField<String>).at(0));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Safety vest (5 available)').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('person-search')), 'Ayesha');
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
     await tester.pumpAndSettle();

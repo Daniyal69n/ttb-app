@@ -1,5 +1,36 @@
 enum ExpenseClaimStatus { pending, approved, rejected, paid }
 
+class EmployeeAdvanceBalance {
+  const EmployeeAdvanceBalance({
+    required this.id,
+    required this.fullName,
+    required this.employeeId,
+    required this.role,
+    required this.advanceBalance,
+  });
+
+  final String id;
+  final String fullName;
+  final String employeeId;
+  final String role;
+  final double advanceBalance;
+
+  factory EmployeeAdvanceBalance.fromJson(Map<String, dynamic> json) {
+    final id = json['id'] ?? json['_id'];
+    final balance = json['advanceBalance'];
+    if (id == null || json['fullName'] is! String || balance is! num) {
+      throw const FormatException('The advance balance response was invalid.');
+    }
+    return EmployeeAdvanceBalance(
+      id: id.toString(),
+      fullName: json['fullName'] as String,
+      employeeId: json['employeeId'] as String? ?? '',
+      role: json['role'] as String? ?? '',
+      advanceBalance: balance.toDouble(),
+    );
+  }
+}
+
 String? _personName(Object? value) {
   if (value is! Map) return null;
   final name = value['fullName'];
@@ -27,6 +58,9 @@ class ExpenseClaim {
     this.description,
     this.decisionReason,
     this.advanceApplied = 0,
+    this.advanceBalanceBefore = 0,
+    this.advanceBalanceAfter = 0,
+    this.employeeAdvanceBalance,
     this.decidedAt,
     this.paidAt,
     this.employeeRole,
@@ -49,6 +83,9 @@ class ExpenseClaim {
   final String? description;
   final String? decisionReason;
   final double advanceApplied;
+  final double advanceBalanceBefore;
+  final double advanceBalanceAfter;
+  final double? employeeAdvanceBalance;
   final DateTime? decidedAt;
   final DateTime? paidAt;
   final String? employeeRole;
@@ -98,6 +135,10 @@ class ExpenseClaim {
       description: json['description'] as String?,
       decisionReason: json['decisionReason'] as String?,
       advanceApplied: (json['advanceApplied'] as num?)?.toDouble() ?? 0,
+      advanceBalanceBefore:
+          (json['advanceBalanceBefore'] as num?)?.toDouble() ?? 0,
+      advanceBalanceAfter: (json['advanceBalanceAfter'] as num?)?.toDouble() ?? 0,
+      employeeAdvanceBalance: (employee['advanceBalance'] as num?)?.toDouble(),
       decidedAt: DateTime.tryParse('${json['decidedAt']}')?.toLocal(),
       paidAt: DateTime.tryParse('${json['paidAt']}')?.toLocal(),
       employeeRole: employee['role'] as String?,

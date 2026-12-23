@@ -409,5 +409,5 @@ class StorePreviewData extends ChangeNotifier {
     );
   }
 
-  String _roleLabel(UserRole role) => role.levelLabel;
+  String _roleLabel(UserRole role) => role.roleLabel;
 }

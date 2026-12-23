@@ -11,7 +11,7 @@ class LoginHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        const TtbLogo(height: 76),
+        const TtbLogo(height: 78),
         const SizedBox(height: 25),
         const Text(
           'Welcome Back!',

@@ -104,14 +104,14 @@ class _LateCheckInApprovalsScreenState extends State<LateCheckInApprovalsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final canReview = widget.session.user.role == UserRole.gmAdministrator ||
-        widget.session.user.role == UserRole.ceoSuperAdmin;
+    final canReview = widget.session.user.role == UserRole.ceoSuperAdmin ||
+        widget.session.user.hasDuty('lateCheckIn');
     if (!canReview) {
       return const Scaffold(
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'Level 3 or Level 4 access is required.',
+            'GM or CEO access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),
@@ -180,7 +180,7 @@ class _LateCheckInApprovalsScreenState extends State<LateCheckInApprovalsScreen>
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  'Level 3 and Level 4 can approve these. Check-in after 11:00 AM.',
+                  'The GM and CEO can approve these. Check-in after 11:00 AM.',
                   style: TextStyle(
                     color: AppColors.white.withValues(alpha: 0.62),
                   ),

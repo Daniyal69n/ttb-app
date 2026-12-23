@@ -136,7 +136,13 @@ class LeaveApprovalPreviewData extends ChangeNotifier {
 
   static bool _canDecide(AuthUser actor, LeaveRequestPreview request) {
     if (actor.role == UserRole.ceoSuperAdmin) return true;
-    if (actor.role != UserRole.gmAdministrator) return false;
+    if (!actor.hasAnyDuty(const [
+      'leaveApproval',
+      'employeeLeave',
+      'staffLeave',
+    ])) {
+      return false;
+    }
     return request.role != UserRole.gmAdministrator &&
         request.employeeId != actor.id;
   }

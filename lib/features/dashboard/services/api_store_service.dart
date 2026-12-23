@@ -32,16 +32,37 @@ class StoreInventoryItem {
 }
 
 class StoreEmployee {
-  const StoreEmployee({required this.id, required this.name, this.employeeId});
+  const StoreEmployee({
+    required this.id,
+    required this.name,
+    this.employeeId,
+    this.role = '',
+  });
 
   final String id;
   final String name;
   final String? employeeId;
+  final String role;
+
+  String get label {
+    final id = employeeId?.trim() ?? '';
+    final named = id.isEmpty ? name : '$name ($id)';
+    return role.isEmpty ? named : '$named · $role';
+  }
+
+  bool matches(String query) {
+    final needle = query.trim().toLowerCase();
+    if (needle.isEmpty) return true;
+    return name.toLowerCase().contains(needle) ||
+        (employeeId ?? '').toLowerCase().contains(needle) ||
+        role.toLowerCase().contains(needle);
+  }
 
   factory StoreEmployee.fromJson(Map<String, dynamic> json) => StoreEmployee(
     id: _text(json['_id'], 'unknown'),
-    name: _text(json['fullName'], 'Unknown employee'),
+    name: _text(json['fullName'], 'Unknown person'),
     employeeId: json['employeeId'] is String ? json['employeeId'] as String : null,
+    role: json['role'] is String ? json['role'] as String : '',
   );
 }
 
@@ -54,6 +75,7 @@ class StoreItemIssue {
     required this.returnedQuantity,
     required this.status,
     this.disposition = 'Returnable',
+    this.purpose = '',
     this.returnedCount = 0,
     this.damagedCount = 0,
     this.lostCount = 0,
@@ -67,6 +89,7 @@ class StoreItemIssue {
   final int returnedQuantity;
   final String status;
   final String disposition;
+  final String purpose;
   final int returnedCount;
   final int damagedCount;
   final int lostCount;
@@ -92,6 +115,7 @@ class StoreItemIssue {
       disposition: json['disposition'] is String
           ? json['disposition'] as String
           : 'Returnable',
+      purpose: json['purpose'] is String ? json['purpose'] as String : '',
       returnedCount: _int(json['returnedCount']),
       damagedCount: _int(json['damagedCount']),
       lostCount: _int(json['lostCount']),
@@ -140,6 +164,16 @@ class ApiStoreService {
     return records.map(StoreItemIssue.fromJson).toList(growable: false);
   }
 
+  Future<List<StoreItemIssue>> fetchIssues() async {
+    final records = await _list('/inventory/issues');
+    return records.map(StoreItemIssue.fromJson).toList(growable: false);
+  }
+
+  Future<List<StoreItemIssue>> fetchMyIssues() async {
+    final records = await _list('/inventory/my-issues');
+    return records.map(StoreItemIssue.fromJson).toList(growable: false);
+  }
+
   Future<void> createItem({
     required String name,
     required String description,
@@ -149,6 +183,17 @@ class ApiStoreService {
       'name': name.trim(),
       'description': description.trim(),
       'openingStock': openingStock,
+    }, authenticated: true);
+  }
+
+  Future<void> updateItem({
+    required String itemId,
+    required String name,
+    required String description,
+  }) async {
+    await ApiClient.instance.patch('/inventory/$itemId', {
+      'name': name.trim(),
+      'description': description.trim(),
     }, authenticated: true);
   }
 

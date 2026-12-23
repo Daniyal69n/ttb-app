@@ -428,7 +428,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'Level 4 access is required.',
+            'CEO access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),

@@ -28,6 +28,7 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
   late Future<List<ExpenseClaim>> _claims;
   bool _isUpdating = false;
   late bool _canControl;
+  bool get _isCeo => widget.session.user.role == UserRole.ceoSuperAdmin;
 
   bool _allowsControl(UserRole role, Set<String> authorities) =>
       role == UserRole.ceoSuperAdmin ||
@@ -174,6 +175,46 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
     }
   }
 
+  Future<void> _openAdvances() async {
+    setState(() => _isUpdating = true);
+    List<EmployeeAdvanceBalance> people;
+    try {
+      people = await widget.service.fetchAdvances();
+    } on ApiException catch (error) {
+      if (mounted) _showError(error.message);
+      return;
+    } finally {
+      if (mounted) setState(() => _isUpdating = false);
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.darkSurface,
+      builder: (context) => _AdvanceBalanceSheet(
+        people: people,
+        onSave: (person, amount) async {
+          final saved = await widget.service.setAdvance(
+            userId: person.id,
+            advanceBalance: amount,
+          );
+          if (mounted) {
+            ScaffoldMessenger.of(this.context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  '${saved.fullName} advance is now PKR '
+                  '${saved.advanceBalance.toStringAsFixed(2)}.',
+                ),
+              ),
+            );
+          }
+          return saved;
+        },
+      ),
+    );
+    if (mounted) await _refresh();
+  }
+
   Future<void> _printSettlement(ExpenseClaim claim) async {
     final document = await const ExpenseSettlementPdf().build(claim);
     await Printing.layoutPdf(onLayout: (_) => document.save());
@@ -209,6 +250,12 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
       title: const Text('Expense Claims'),
       backgroundColor: AppColors.darkSurface,
       actions: [
+        if (_isCeo)
+          IconButton(
+            tooltip: 'Set advance',
+            onPressed: _isUpdating ? null : _openAdvances,
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+          ),
         IconButton(
           tooltip: 'Refresh',
           onPressed: _isUpdating ? null : _refresh,
@@ -247,13 +294,47 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
         }
         final claims = snapshot.data!;
         if (claims.isEmpty) {
-          return const Center(child: Text('No expense claims yet.'));
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('No expense claims yet.'),
+                  if (_isCeo) ...[
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: _openAdvances,
+                      icon: const Icon(Icons.account_balance_wallet_outlined),
+                      label: const Text('Set employee advance'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
         }
         return RefreshIndicator(
           onRefresh: _refresh,
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (_isCeo)
+                Card(
+                  color: AppColors.darkSurface,
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.account_balance_wallet_outlined,
+                      color: AppColors.primaryPurple,
+                    ),
+                    title: const Text('Employee advances'),
+                    subtitle: const Text(
+                      'Select any user and record the cash already given.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _openAdvances,
+                  ),
+                ),
               for (final claim in claims)
                 Card(
                   color: AppColors.darkSurface,
@@ -281,9 +362,7 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                             ),
                           ],
                         ),
-                        if (_canControl ||
-                            widget.session.user.role == UserRole.gmAdministrator)
-                          Text(claim.employeeName),
+                        if (_canControl) Text(claim.employeeName),
                         Text('Shared: ${_dateTime(claim.submittedAt)}'),
                         if (claim.status == ExpenseClaimStatus.approved ||
                             claim.status == ExpenseClaimStatus.paid)
@@ -309,10 +388,20 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                           'PKR ${claim.amount.toStringAsFixed(2)} · '
                           '${_date(claim.expenseDate)}',
                         ),
-                        if (claim.advanceApplied > 0)
+                        Text(
+                          'Advance deducted PKR ${claim.advanceApplied.toStringAsFixed(2)}'
+                          ' · payable PKR ${claim.payableAmount.toStringAsFixed(2)}',
+                        ),
+                        if (claim.advanceBalanceBefore > 0 ||
+                            claim.advanceBalanceAfter > 0)
                           Text(
-                            'Advance PKR ${claim.advanceApplied.toStringAsFixed(2)}'
-                            ' · payable PKR ${claim.payableAmount.toStringAsFixed(2)}',
+                            'Balance before PKR ${claim.advanceBalanceBefore.toStringAsFixed(2)}'
+                            ' · after PKR ${claim.advanceBalanceAfter.toStringAsFixed(2)}',
+                          ),
+                        if (claim.employeeAdvanceBalance != null)
+                          Text(
+                            'Current advance balance PKR '
+                            '${claim.employeeAdvanceBalance!.toStringAsFixed(2)}',
                           ),
                         if (claim.description?.isNotEmpty == true)
                           Text(claim.description!),
@@ -390,4 +479,159 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
   String _date(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/'
       '${value.month.toString().padLeft(2, '0')}/${value.year}';
+}
+
+class _AdvanceBalanceSheet extends StatefulWidget {
+  const _AdvanceBalanceSheet({required this.people, required this.onSave});
+
+  final List<EmployeeAdvanceBalance> people;
+  final Future<EmployeeAdvanceBalance> Function(
+    EmployeeAdvanceBalance person,
+    double amount,
+  )
+  onSave;
+
+  @override
+  State<_AdvanceBalanceSheet> createState() => _AdvanceBalanceSheetState();
+}
+
+class _AdvanceBalanceSheetState extends State<_AdvanceBalanceSheet> {
+  late List<EmployeeAdvanceBalance> _people;
+  String _query = '';
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _people = [...widget.people];
+  }
+
+  Future<void> _edit(EmployeeAdvanceBalance person) async {
+    final controller = TextEditingController(
+      text: person.advanceBalance.toStringAsFixed(2),
+    );
+    final amount = await showDialog<double>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Advance for ${person.fullName}'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: 'Advance already given (PKR)',
+            prefixText: 'PKR ',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => closeDialog(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = double.tryParse(controller.text.trim());
+              if (value != null && value >= 0) closeDialog(context, value);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    disposeAfterFrame([controller]);
+    if (!mounted || amount == null) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final saved = await widget.onSave(person, amount);
+      if (!mounted) return;
+      setState(() {
+        _people = [
+          for (final item in _people)
+            if (item.id == saved.id) saved else item,
+        ];
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+    final visible = _people.where((person) {
+      if (query.isEmpty) return true;
+      return person.fullName.toLowerCase().contains(query) ||
+          person.employeeId.toLowerCase().contains(query) ||
+          person.role.toLowerCase().contains(query);
+    }).toList(growable: false);
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 16,
+          bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+        ),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.75,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Set employee advance',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Choose a user and enter the cash already given. Checkout will deduct this balance from expenses.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Search name or ID',
+                  prefixIcon: Icon(Icons.search),
+                ),
+                onChanged: (value) => setState(() => _query = value),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(_error!, style: const TextStyle(color: Color(0xFFE47777))),
+              ],
+              const SizedBox(height: 8),
+              Expanded(
+                child: visible.isEmpty
+                    ? const Center(child: Text('No matching users.'))
+                    : ListView.builder(
+                        itemCount: visible.length,
+                        itemBuilder: (context, index) {
+                          final person = visible[index];
+                          return ListTile(
+                            title: Text(person.fullName),
+                            subtitle: Text(
+                              [
+                                if (person.employeeId.isNotEmpty)
+                                  person.employeeId,
+                                person.role,
+                              ].join(' · '),
+                            ),
+                            trailing: Text(
+                              'PKR ${person.advanceBalance.toStringAsFixed(2)}',
+                            ),
+                            onTap: _saving ? null : () => _edit(person),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -2,15 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
-import '../../auth/screens/security_approval_dashboard_screen.dart';
 import '../../auth/models/auth_session.dart';
-import '../models/leave_management_data.dart';
-import '../services/leave_management_service.dart';
-import '../services/company_records_export.dart';
-import 'attendance_oversight_screen.dart';
-import 'late_check_in_approvals_screen.dart';
-import 'leave_governance_screen.dart' show LeaveGovernanceScope;
-import 'leave_management_screen.dart';
+import 'my_issued_items_screen.dart';
 import '../widgets/notification_popup_host.dart';
 import '../widgets/extra_duties_card.dart';
 import '../widgets/open_session_location_keeper.dart';
@@ -19,11 +12,9 @@ class GmAdminDashboardScreen extends StatelessWidget {
   const GmAdminDashboardScreen({
     super.key,
     required this.session,
-    this.leaveService = const UnconfiguredLeaveManagementService(),
   });
 
   final AuthSession session;
-  final LeaveManagementService leaveService;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +23,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'Level 3 access is required.',
+            'GM access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),
@@ -44,7 +35,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
       child: Scaffold(
       backgroundColor: AppColors.black,
       appBar: AppBar(
-        title: const Text('Level 3'),
+        title: const Text('Duties'),
         backgroundColor: AppColors.darkSurface,
         actions: [
           NotificationBellButton(
@@ -65,7 +56,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
         padding: const EdgeInsets.all(18),
         children: [
           Text(
-            'Welcome, ${session.user.displayName ?? 'Level 3'}',
+            'Welcome, ${session.user.displayName ?? 'GM'}',
             style: const TextStyle(
               color: AppColors.white,
               fontSize: 22,
@@ -74,36 +65,29 @@ class GmAdminDashboardScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Review leave requests and attendance records.',
+            'Duties appear here only after the CEO turns them on.',
             style: TextStyle(color: AppColors.white.withValues(alpha: 0.62)),
           ),
           const SizedBox(height: 20),
           ExtraDutiesCard(session: session),
           _GmFeatureCard(
             icon: Icons.inventory_2_outlined,
-            title: 'Store Management',
-            subtitle: 'Inventory, stock movements, returns, and register',
-            onTap: () => Navigator.of(
-              context,
-            ).pushNamed(AppRoutes.storeManagement, arguments: session),
+            title: 'My issued items',
+            subtitle: 'Items issued to your account',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MyIssuedItemsScreen(),
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           _GmFeatureCard(
             icon: Icons.assignment_outlined,
             title: 'Daily Work Reports',
-            subtitle: 'Submit your report and review assigned staff reports',
+            subtitle: 'Submit your own daily work report',
             onTap: () => Navigator.of(
               context,
             ).pushNamed(AppRoutes.dailyWorkReports, arguments: session),
-          ),
-          const SizedBox(height: 12),
-          _GmFeatureCard(
-            icon: Icons.receipt_long_outlined,
-            title: 'Expense Claims',
-            subtitle: 'Review employee receipts and claim decisions',
-            onTap: () => Navigator.of(
-              context,
-            ).pushNamed(AppRoutes.expenseManagement, arguments: session),
           ),
           const SizedBox(height: 12),
           _GmFeatureCard(
@@ -115,46 +99,6 @@ class GmAdminDashboardScreen extends StatelessWidget {
             ).pushNamed(AppRoutes.notifications, arguments: session),
           ),
           const SizedBox(height: 12),
-          for (final item in _securityItems) ...[
-            _GmFeatureCard(
-              icon: item.icon,
-              title: item.title,
-              subtitle: item.subtitle,
-              onTap: () => Navigator.of(context).pushNamed(
-                AppRoutes.securityApprovals,
-                arguments: SecurityApprovalRouteArguments(
-                  session: session,
-                  initialTab: item.tab,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          _GmFeatureCard(
-            icon: Icons.schedule_outlined,
-            title: 'Late Check-in Approvals',
-            subtitle: 'Approve or reject check-ins after 11:00 AM',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => LateCheckInApprovalsScreen(session: session),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _GmFeatureCard(
-            icon: Icons.calendar_month_outlined,
-            title: 'Monthly Attendance Sheet',
-            subtitle: 'Download everyone, admins only, or selected people',
-            onTap: () => downloadAttendanceSheet(context),
-          ),
-          const SizedBox(height: 12),
-          _GmFeatureCard(
-            icon: Icons.table_view_outlined,
-            title: 'Download Records',
-            subtitle: 'Choose the records and the dates, then save the Excel file',
-            onTap: () => downloadCompanyRecords(context),
-          ),
-          const SizedBox(height: 12),
           _GmFeatureCard(
             icon: Icons.fingerprint_rounded,
             title: 'My Staff Attendance',
@@ -162,36 +106,6 @@ class GmAdminDashboardScreen extends StatelessWidget {
             onTap: () => Navigator.of(
               context,
             ).pushNamed(AppRoutes.staffAttendance, arguments: session),
-          ),
-          const SizedBox(height: 12),
-          for (final item in _attendanceItems) ...[
-            _GmFeatureCard(
-              icon: item.icon,
-              title: item.title,
-              subtitle: item.subtitle,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => AttendanceOversightScreen(
-                    session: session,
-                    initialSection: item.section,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          _GmFeatureCard(
-            icon: Icons.badge_outlined,
-            title: 'Employee Leave Approvals',
-            subtitle: 'Review employee CL, SL, EOL, and STL requests',
-            onTap: () => _openLeave(context, LeaveGovernanceScope.employees),
-          ),
-          const SizedBox(height: 12),
-          _GmFeatureCard(
-            icon: Icons.groups_outlined,
-            title: 'Staff Leave Approvals',
-            subtitle: 'Review Level 2 leave',
-            onTap: () => _openLeave(context, LeaveGovernanceScope.staff),
           ),
           const SizedBox(height: 18),
           const _GmBackendNotice(),
@@ -202,88 +116,7 @@ class GmAdminDashboardScreen extends StatelessWidget {
     );
   }
 
-  void _openLeave(BuildContext context, LeaveGovernanceScope scope) =>
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => LeaveManagementScreen(
-            session: session,
-            service: leaveService,
-            showBackButton: true,
-            reviewScope: switch (scope) {
-              LeaveGovernanceScope.all => LeaveReviewScope.all,
-              LeaveGovernanceScope.employees => LeaveReviewScope.employees,
-              LeaveGovernanceScope.staff => LeaveReviewScope.staff,
-            },
-          ),
-        ),
-      );
 }
-
-const _attendanceItems = [
-  (
-    icon: Icons.person_search_outlined,
-    title: 'Employee Attendance',
-    subtitle: 'Employee WS/SB sessions and check-in/out details',
-    section: AttendanceOversightSection.employees,
-  ),
-  (
-    icon: Icons.groups_2_outlined,
-    title: 'Staff Attendance',
-    subtitle: 'Level 3 and Level 2 attendance',
-    section: AttendanceOversightSection.staff,
-  ),
-  (
-    icon: Icons.calendar_month_outlined,
-    title: 'Attendance Calendar',
-    subtitle: 'Monthly attendance summaries and calendar records',
-    section: AttendanceOversightSection.calendar,
-  ),
-  (
-    icon: Icons.location_on_outlined,
-    title: 'GPS Location Records',
-    subtitle: 'Event-only check-in and check-out location details',
-    section: AttendanceOversightSection.gpsLocations,
-  ),
-  (
-    icon: Icons.warning_amber_outlined,
-    title: 'Missing Check-out Review',
-    subtitle: 'Review open attendance sessions and make corrections',
-    section: AttendanceOversightSection.missingCheckOuts,
-  ),
-  (
-    icon: Icons.money_off_csred_outlined,
-    title: 'LWP Records',
-    subtitle: 'Review preview leave-without-pay records',
-    section: AttendanceOversightSection.lwp,
-  ),
-  (
-    icon: Icons.assessment_outlined,
-    title: 'Attendance Reports',
-    subtitle: 'Monthly attendance summary by role',
-    section: AttendanceOversightSection.reports,
-  ),
-];
-
-const _securityItems = [
-  (
-    icon: Icons.person_add_alt_1_outlined,
-    title: 'Account Approval Requests',
-    subtitle: 'Approve or reject eligible account registrations',
-    tab: SecurityApprovalTab.accounts,
-  ),
-  (
-    icon: Icons.phonelink_lock_outlined,
-    title: 'Device Approval Requests',
-    subtitle: 'Review device registrations and replacements',
-    tab: SecurityApprovalTab.devices,
-  ),
-  (
-    icon: Icons.security_outlined,
-    title: 'Security Logs',
-    subtitle: 'View eligible account and device audit entries',
-    tab: SecurityApprovalTab.audit,
-  ),
-];
 
 class _GmFeatureCard extends StatelessWidget {
   const _GmFeatureCard({

@@ -5,7 +5,7 @@ import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { z } from "zod";
 import { cloudinarySdkConfig, env } from "../config/env.js";
-import { requireAuth } from "../middleware/auth.js";
+import { hasAnyDuty, requireAuth } from "../middleware/auth.js";
 import { AuditLog, DailyWorkReport, Expense, Notification, User } from "../models/core.js";
 import { pakistanDateKey } from "../utils/date.js";
 import { fail, ok } from "../utils/http.js";
@@ -128,7 +128,12 @@ async function validateExpenseLinks(
 }
 
 async function notifyReviewers(role: string, reportId: string, reportDate: string) {
-  const reviewers = await User.find({ role, status: "Approved" }).select("_id").lean();
+  const reviewers = await User.find({
+    status: "Approved",
+    $or: role === "CEO Super Admin"
+      ? [{ role: "CEO Super Admin" }]
+      : [{ role: "CEO Super Admin" }, { grantedAuthorities: "dailyReports" }],
+  }).select("_id").lean();
   if (!reviewers.length) return;
   await Notification.insertMany(reviewers.map(({ _id }) => ({
     recipient: _id,
@@ -187,14 +192,18 @@ dailyReportRoutes.get("/", requireAuth, async (req, res) => {
   ) {
     return fail(res, 400, "Report status is invalid", "VALIDATION_ERROR");
   }
+  const canReviewReports = req.auth!.role === "CEO Super Admin" || hasAnyDuty(req, ["dailyReports"]);
   const filter: Record<string, unknown> = req.auth!.role === "CEO Super Admin"
     ? {}
-    : {
+    : canReviewReports
+    ? {
         $or: [
           { user: req.auth!.userId },
+          { reviewerRole: "GM Admin" },
           { reviewerRole: req.auth!.role },
         ],
-      };
+      }
+    : { user: req.auth!.userId };
   if (status) filter.status = status;
   const reports = await DailyWorkReport.find(filter)
     .sort({ reportDate: -1, submittedAt: -1 })
@@ -480,15 +489,16 @@ dailyReportRoutes.post("/:id/decision", requireAuth, async (req, res) => {
   if (override && !parsed.data.reason) {
     return fail(res, 400, "A reason is required for a CEO override", "VALIDATION_ERROR");
   }
-  if (!["GM Admin", "CEO Super Admin"].includes(req.auth!.role)) {
-    return fail(res, 403, "Only GM Admin or CEO can review reports", "FORBIDDEN");
+  if (req.auth!.role !== "CEO Super Admin" && !hasAnyDuty(req, ["dailyReports"])) {
+    return fail(res, 403, "Daily report review duty is required", "FORBIDDEN");
   }
   const report = await DailyWorkReport.findById(req.params.id);
   if (!report) return fail(res, 404, "Daily report not found", "NOT_FOUND");
   if (report.user.equals(req.auth!.userId)) {
     return fail(res, 403, "You cannot review your own report", "FORBIDDEN");
   }
-  const assignedReviewer = report.reviewerRole === req.auth!.role;
+  const assignedReviewer = report.reviewerRole === req.auth!.role
+    || (hasAnyDuty(req, ["dailyReports"]) && report.reviewerRole === "GM Admin");
   if (!assignedReviewer && !override) {
     return fail(res, 403, "This report is assigned to another reviewer", "FORBIDDEN");
   }
@@ -503,7 +513,7 @@ dailyReportRoutes.post("/:id/decision", requireAuth, async (req, res) => {
     {
       _id: report._id,
       status: previousStatus,
-      ...(override ? {} : { reviewerRole: req.auth!.role }),
+      ...(override ? {} : { reviewerRole: report.reviewerRole }),
     },
     {
       $set: {
@@ -617,8 +627,8 @@ dailyReportRoutes.post("/:id/correction-requests/:requestId/decision", requireAu
     return fail(res, 400, "A rejection reason is required", "VALIDATION_ERROR");
   }
   const override = req.auth!.role === "CEO Super Admin" && parsed.data.override === true;
-  if (!["GM Admin", "CEO Super Admin"].includes(req.auth!.role)) {
-    return fail(res, 403, "Only GM Admin or CEO can review correction requests", "FORBIDDEN");
+  if (req.auth!.role !== "CEO Super Admin" && !hasAnyDuty(req, ["dailyReports"])) {
+    return fail(res, 403, "Daily report review duty is required", "FORBIDDEN");
   }
   if (override && !parsed.data.reason) {
     return fail(res, 400, "A reason is required for a CEO override", "VALIDATION_ERROR");
@@ -628,7 +638,9 @@ dailyReportRoutes.post("/:id/correction-requests/:requestId/decision", requireAu
   if (report.user.equals(req.auth!.userId)) {
     return fail(res, 403, "You cannot review your own correction request", "FORBIDDEN");
   }
-  if (report.reviewerRole !== req.auth!.role && !override) {
+  const correctionAssigned = report.reviewerRole === req.auth!.role
+    || (hasAnyDuty(req, ["dailyReports"]) && report.reviewerRole === "GM Admin");
+  if (!correctionAssigned && !override) {
     return fail(res, 403, "This request is assigned to another reviewer", "FORBIDDEN");
   }
   const correction = report.correctionRequests.find(

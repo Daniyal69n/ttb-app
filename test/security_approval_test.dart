@@ -13,11 +13,23 @@ import 'package:opsdesk/features/auth/services/preview_security_approval_service
 import 'package:opsdesk/features/auth/services/preview_registration_service.dart';
 import 'package:opsdesk/features/auth/services/security_approval_service.dart';
 
-AuthUser _user(UserRole role, String id) =>
-    AuthUser(id: id, email: '$id@example.test', displayName: id, role: role);
+AuthUser _user(
+  UserRole role,
+  String id, {
+  Set<String> authorities = const {},
+}) => AuthUser(
+  id: id,
+  email: '$id@example.test',
+  displayName: id,
+  role: role,
+  authorities: authorities,
+);
 
-AuthSession _session(UserRole role, String id) =>
-    AuthSession(user: _user(role, id));
+AuthSession _session(
+  UserRole role,
+  String id, {
+  Set<String> authorities = const {},
+}) => AuthSession(user: _user(role, id, authorities: authorities));
 
 EmployeeRegistrationProfile _profile({
   UserRole role = UserRole.employee,
@@ -279,14 +291,14 @@ void main() {
     expect(find.byType(ListView), findsOneWidget);
     for (var attempt = 0;
         attempt < 8 &&
-            find.textContaining('Additional Level 4 device').evaluate().isEmpty;
+            find.textContaining('Additional CEO device').evaluate().isEmpty;
         attempt++) {
       await tester.drag(find.byType(ListView), const Offset(0, -300));
       await tester.pumpAndSettle();
     }
-    expect(find.textContaining('Additional Level 4 device'), findsOneWidget);
+    expect(find.textContaining('Additional CEO device'), findsOneWidget);
     final ownRequestCard = find.ancestor(
-      of: find.textContaining('Additional Level 4 device'),
+      of: find.textContaining('Additional CEO device'),
       matching: find.byType(Card),
     );
     expect(
@@ -419,7 +431,11 @@ void main() {
       MaterialApp(
         theme: AppTheme.dark,
         home: SecurityApprovalDashboardScreen(
-          session: _session(UserRole.gmAdministrator, 'test-gm-dashboard'),
+          session: _session(
+            UserRole.gmAdministrator,
+            'test-gm-dashboard',
+            authorities: const {'deviceBinding'},
+          ),
           securityService: service,
           initialTab: SecurityApprovalTab.devices,
         ),
@@ -477,7 +493,11 @@ void main() {
       MaterialApp(
         theme: AppTheme.dark,
         home: SecurityApprovalDashboardScreen(
-          session: _session(UserRole.gmAdministrator, 'gm-user-1'),
+          session: _session(
+            UserRole.gmAdministrator,
+            'gm-user-1',
+            authorities: const {'deviceBinding'},
+          ),
           securityService: service,
           initialTab: SecurityApprovalTab.devices,
         ),
@@ -487,7 +507,7 @@ void main() {
 
     expect(find.text('Approve Device'), findsNothing);
     expect(
-      find.textContaining('Only Level 4, logged in on an active Level 4 device'),
+      find.textContaining('Only the CEO, logged in on an active CEO device'),
       findsOneWidget,
     );
   });

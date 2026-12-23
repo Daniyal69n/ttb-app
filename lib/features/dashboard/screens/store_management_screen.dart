@@ -34,7 +34,7 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
 
   String get _title => switch (_section) {
     _StoreSection.dashboard =>
-      _isStoreKeeper ? 'Level 2 Store' : 'Store Management',
+      _isStoreKeeper ? 'Store' : 'Store Management',
     _StoreSection.inventory => 'Current Inventory',
     _StoreSection.stockIn => 'Stock In',
     _StoreSection.issue => 'Issue Item',
@@ -47,11 +47,9 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (!{
-      UserRole.ceoSuperAdmin,
-      UserRole.gmAdministrator,
-      UserRole.storeKeeper,
-    }.contains(widget.session.user.role)) {
+    if (widget.session.user.role != UserRole.ceoSuperAdmin &&
+        widget.session.user.role != UserRole.storeKeeper &&
+        !widget.session.user.hasDuty('store')) {
       return const Scaffold(
         backgroundColor: AppColors.black,
         body: Center(
@@ -281,8 +279,8 @@ class _StoreDrawer extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Text(
               isStoreKeeper
-                  ? 'Level 2 store access'
-                  : 'Authorized store access · Level 4 / Level 3',
+                  ? 'Store keeper access'
+                  : 'Authorized store access · CEO / GM',
               style: TextStyle(
                 color: AppColors.white.withValues(alpha: 0.55),
                 fontSize: 11,
@@ -2776,7 +2774,7 @@ void _showSaved(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-String _actorRole(UserRole role) => role.levelLabel;
+String _actorRole(UserRole role) => role.roleLabel;
 
 String _conditionLabel(StoreItemCondition condition) => switch (condition) {
   StoreItemCondition.good => 'Returned',

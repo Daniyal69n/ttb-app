@@ -8,12 +8,14 @@ enum UserRole {
 }
 
 extension UserRoleAuthority on UserRole {
-  /// Shown in the app. Job titles such as GM and Director stay on printed forms.
-  String get levelLabel => switch (this) {
-    UserRole.employee || UserRole.manager => 'Level 1',
-    UserRole.administrator || UserRole.storeKeeper => 'Level 2',
-    UserRole.gmAdministrator => 'Level 3',
-    UserRole.ceoSuperAdmin => 'Level 4',
+  /// Shown in the app. Printed forms still use Director and GM.
+  String get roleLabel => switch (this) {
+    UserRole.employee => 'Employee',
+    UserRole.manager => 'Manager',
+    UserRole.administrator => 'Tentative Sheet Admin',
+    UserRole.storeKeeper => 'Store Keeper',
+    UserRole.gmAdministrator => 'GM',
+    UserRole.ceoSuperAdmin => 'CEO',
   };
 }
 
@@ -35,6 +37,10 @@ class AuthUser {
   final String? displayName;
   final EmployeeProfile profile;
   final Set<String> authorities;
+
+  bool hasDuty(String duty) => authorities.contains(duty);
+
+  bool hasAnyDuty(Iterable<String> duties) => duties.any(authorities.contains);
 }
 
 class EmployeeProfile {

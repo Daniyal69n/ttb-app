@@ -67,9 +67,15 @@ export async function buildAttendanceWorkbook(options: {
   month: number;
   scope: "all" | "admins" | "selected";
   ids: string[];
+  from?: string;
+  to?: string;
 }) {
   const { year, month, scope, ids } = options;
-  const { start, end, last } = monthBounds(year, month);
+  const bounds = monthBounds(year, month);
+  const start = options.from && options.from > bounds.start ? options.from : bounds.start;
+  const end = options.to && options.to < bounds.end ? options.to : bounds.end;
+  const firstDay = Number(start.slice(8, 10));
+  const lastDay = Number(end.slice(8, 10));
   const userFilter: Record<string, unknown> = { status: "Approved" };
   if (scope === "admins") userFilter.role = { $in: adminRoles };
   if (scope === "selected") userFilter._id = { $in: ids };
@@ -122,7 +128,7 @@ export async function buildAttendanceWorkbook(options: {
   }
 
   for (const codes of byPerson.values()) {
-    for (let day = 1; day <= last; day += 1) {
+    for (let day = firstDay; day <= lastDay; day += 1) {
       const key = dateKey(year, month, day);
       if (!codes.has(key) && holidays.has(key)) codes.set(key, "H");
     }
@@ -131,7 +137,8 @@ export async function buildAttendanceWorkbook(options: {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Monthly Attendance");
   const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const summaryStart = 2 + last;
+  const dayCount = lastDay - firstDay + 1;
+  const summaryStart = 2 + dayCount;
   sheet.mergeCells(1, 1, 1, 2);
   sheet.getCell(1, 1).value = "Monthly Attendance";
   sheet.getCell(1, 1).font = { bold: true, size: 16, color: { argb: "FFFFFFFF" } };
@@ -144,15 +151,15 @@ export async function buildAttendanceWorkbook(options: {
     sheet.mergeCells(1, legendColumn, 1, legendColumn + 1);
     legendColumn += 2;
   }
-  sheet.getCell(2, 1).value = `${monthNames[month - 1]}-${String(year).slice(2)}`;
+  sheet.getCell(2, 1).value = `${monthNames[month - 1]}-${String(year).slice(2)}  ${start} to ${end}`;
   sheet.getCell(2, 1).font = { bold: true, size: 14 };
   sheet.getRow(3).values = [
     "",
-    ...Array.from({ length: last }, (_, index) => weekdayNames[weekdayIndex(year, month, index + 1)]),
+    ...Array.from({ length: dayCount }, (_, index) => weekdayNames[weekdayIndex(year, month, firstDay + index)]),
   ];
   sheet.getRow(4).values = [
     "EMPLOYEE NAME",
-    ...Array.from({ length: last }, (_, index) => index + 1),
+    ...Array.from({ length: dayCount }, (_, index) => firstDay + index),
     ...attendanceCodes,
   ];
   for (const rowNumber of [3, 4]) {
@@ -164,7 +171,7 @@ export async function buildAttendanceWorkbook(options: {
     });
   }
   sheet.getColumn(1).width = 28;
-  for (let day = 1; day <= last; day += 1) sheet.getColumn(day + 1).width = 5;
+  for (let day = 1; day <= dayCount; day += 1) sheet.getColumn(day + 1).width = 5;
   for (let index = 0; index < attendanceCodes.length; index += 1) {
     const cell = sheet.getCell(4, summaryStart + index);
     paint(cell, attendanceCodes[index]);
@@ -178,10 +185,10 @@ export async function buildAttendanceWorkbook(options: {
     row.getCell(1).alignment = { vertical: "middle" };
     const codes = byPerson.get(String(person._id)) ?? new Map<string, AttendanceCode>();
     const totals = Object.fromEntries(attendanceCodes.map((code) => [code, 0])) as Record<AttendanceCode, number>;
-    for (let day = 1; day <= last; day += 1) {
+    for (let day = firstDay; day <= lastDay; day += 1) {
       const key = dateKey(year, month, day);
       const code = codes.get(key);
-      const cell = row.getCell(day + 1);
+      const cell = row.getCell(day - firstDay + 2);
       cell.alignment = { horizontal: "center", vertical: "middle" };
       cell.border = thinBorder();
       if (code) {
@@ -202,6 +209,33 @@ export async function buildAttendanceWorkbook(options: {
   });
   sheet.views = [{ state: "frozen", xSplit: 1, ySplit: 4 }];
   sheet.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: summaryStart + attendanceCodes.length - 1 } };
+
+  const daily = workbook.addWorksheet("Daily records");
+  daily.addRow(["Date", "Employee ID", "Name", "Role", "Code", "Status"]);
+  daily.getRow(1).font = { bold: true };
+  for (const person of people) {
+    const codes = byPerson.get(String(person._id)) ?? new Map<string, AttendanceCode>();
+    for (let day = firstDay; day <= lastDay; day += 1) {
+      const key = dateKey(year, month, day);
+      const code = codes.get(key) || "";
+      daily.addRow([
+        key,
+        person.employeeId || "",
+        person.fullName,
+        person.role,
+        code,
+        code ? attendanceLabel[code] : weekdayIndex(year, month, day) === 0 ? "Sunday" : "",
+      ]);
+    }
+  }
+  daily.getColumn(1).width = 14;
+  daily.getColumn(2).width = 14;
+  daily.getColumn(3).width = 28;
+  daily.getColumn(4).width = 22;
+  daily.getColumn(5).width = 10;
+  daily.getColumn(6).width = 24;
+  daily.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 6 } };
+  daily.views = [{ state: "frozen", ySplit: 1 }];
   return workbook;
 }
 

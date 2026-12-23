@@ -10,11 +10,13 @@ export function canDecideDeviceRequest(input: {
   actorUserId: string;
   actorRole: string;
   actorDeviceId: string;
+  actorAuthorities?: string[];
   targetUserId: string;
   targetRole: string;
   targetDeviceId: string;
 }): boolean {
   const isSameUser = input.actorUserId === input.targetUserId;
+  const canBindDevices = Boolean(input.actorAuthorities?.includes("deviceBinding"));
   if (input.targetRole === "CEO Super Admin") {
     return (
       input.actorRole === "CEO Super Admin" &&
@@ -26,7 +28,7 @@ export function canDecideDeviceRequest(input: {
   if (input.targetRole === "GM Admin") {
     return input.actorRole === "CEO Super Admin";
   }
-  return input.actorRole === "CEO Super Admin" || input.actorRole === "GM Admin";
+  return input.actorRole === "CEO Super Admin" || canBindDevices;
 }
 
 export function deviceRequestType(input: {

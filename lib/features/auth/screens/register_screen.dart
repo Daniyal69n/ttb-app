@@ -298,8 +298,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               children: [
                                 const _RegistrationHeader(),
                                 const SizedBox(height: 28),
-                                const _RegistrationApprovalNotice(),
-                                const SizedBox(height: 18),
                                 AutofillGroup(
                                   child: Form(
                                     key: _formKey,
@@ -585,24 +583,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 }
 
-class _RegistrationApprovalNotice extends StatelessWidget {
-  const _RegistrationApprovalNotice();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: const Color(0xFF30213C),
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: const Text(
-      'Level 1 accounts are reviewed before access. Level 2 and Level 3 accounts are created by Level 4.',
-      style: TextStyle(color: AppColors.white, fontSize: 11),
-    ),
-  );
-}
-
 class _RegistrationHeader extends StatelessWidget {
   const _RegistrationHeader();
 
@@ -611,7 +591,7 @@ class _RegistrationHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        const TtbLogo(height: 76),
+        const TtbLogo(height: 78),
         const SizedBox(height: 20),
         const Text(
           'Create Your Account',

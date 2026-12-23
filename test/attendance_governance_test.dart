@@ -307,7 +307,15 @@ void main() {
       MaterialApp(
         theme: AppTheme.dark,
         home: LeaveGovernanceScreen(
-          session: _session(UserRole.gmAdministrator, 'gm-leave-form-test'),
+          session: AuthSession(
+            user: AuthUser(
+              id: 'gm-leave-form-test',
+              email: 'gm-leave-form-test@example.test',
+              displayName: 'gm-leave-form-test',
+              role: UserRole.gmAdministrator,
+              authorities: const {'employeeLeave'},
+            ),
+          ),
         ),
       ),
     );
@@ -358,7 +366,15 @@ void main() {
       MaterialApp(
         theme: AppTheme.dark,
         home: AttendanceOversightScreen(
-          session: _session(UserRole.gmAdministrator, 'gm-correction-test'),
+          session: AuthSession(
+            user: AuthUser(
+              id: 'gm-correction-test',
+              email: 'gm-correction-test@example.test',
+              displayName: 'gm-correction-test',
+              role: UserRole.gmAdministrator,
+              authorities: const {'missingCheckOut'},
+            ),
+          ),
           initialSection: AttendanceOversightSection.missingCheckOuts,
           service: service,
         ),
@@ -422,7 +438,13 @@ void main() {
     expect(
       data.decide(
         requestId: employeeRequest.id,
-        actor: _session(UserRole.gmAdministrator, 'test-gm').user,
+        actor: AuthUser(
+          id: 'test-gm',
+          email: 'test-gm@example.test',
+          displayName: 'test-gm',
+          role: UserRole.gmAdministrator,
+          authorities: const {'employeeLeave'},
+        ),
         approve: true,
       ),
       isTrue,
@@ -439,7 +461,13 @@ void main() {
     expect(
       data.decide(
         requestId: gmRequest.id,
-        actor: _session(UserRole.gmAdministrator, 'test-gm').user,
+        actor: AuthUser(
+          id: 'test-gm',
+          email: 'test-gm@example.test',
+          displayName: 'test-gm',
+          role: UserRole.gmAdministrator,
+          authorities: const {'staffLeave'},
+        ),
         approve: true,
       ),
       isFalse,
@@ -474,7 +502,15 @@ void main() {
       MaterialApp(
         theme: AppTheme.dark,
         home: LeaveGovernanceScreen(
-          session: _session(UserRole.gmAdministrator, 'gm-approver'),
+          session: AuthSession(
+            user: AuthUser(
+              id: 'gm-approver',
+              email: 'gm-approver@example.test',
+              displayName: 'gm-approver',
+              role: UserRole.gmAdministrator,
+              authorities: const {'staffLeave'},
+            ),
+          ),
           scope: LeaveGovernanceScope.staff,
         ),
       ),
@@ -523,14 +559,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.text('No attendance records match this selection.'),
+      find.text('No attendance records for this month.'),
       findsOneWidget,
     );
-    expect(find.text('Employees'), findsOneWidget);
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Calendar'));
-    await tester.pumpAndSettle();
-    expect(find.text('Attendance Calendar'), findsOneWidget);
-    expect(find.text('M'), findsOneWidget);
+    expect(find.text('Attendance Overview'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
