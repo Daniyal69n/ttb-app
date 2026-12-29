@@ -112,6 +112,38 @@ class SalaryAdvanceDashboard {
   final List<SalaryAdvanceRecord> items;
   final List<SalaryAdvanceRepayment> repayments;
 
+  SalaryAdvanceDashboard forEmployee(String? employeeId) {
+    if (employeeId == null) return this;
+    final filtered = items
+        .where((item) => item.employeeId == employeeId)
+        .toList(growable: false);
+    final active = filtered.where((item) => item.status == 'Active');
+    return SalaryAdvanceDashboard(
+      totalAdvanceGiven: filtered.fold<double>(
+        0,
+        (sum, item) => sum + item.totalAmount,
+      ),
+      totalAdvanceRecovered: filtered.fold<double>(
+        0,
+        (sum, item) => sum + item.recoveredAmount,
+      ),
+      totalOutstanding: active.fold<double>(
+        0,
+        (sum, item) => sum + item.remainingBalance,
+      ),
+      activeAdvances: active.length,
+      completedAdvances: filtered
+          .where((item) => item.status == 'Completed')
+          .length,
+      items: filtered,
+      repayments: repayments
+          .where(
+            (item) => filtered.any((advance) => advance.id == item.advanceId),
+          )
+          .toList(growable: false),
+    );
+  }
+
   factory SalaryAdvanceDashboard.fromJson(Map<String, dynamic> json) =>
       SalaryAdvanceDashboard(
         totalAdvanceGiven: (json['totalAdvanceGiven'] as num?)?.toDouble() ?? 0,

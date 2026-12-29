@@ -3,6 +3,7 @@ import {
   canAddCEODevice,
   canDecideDeviceRequest,
   deviceRequestType,
+  isAcceptableWebPasskey,
 } from "../src/services/devicePolicy.js";
 
 describe("CEO device policy", () => {
@@ -37,6 +38,12 @@ describe("CEO device policy", () => {
   it("blocks a sixth active CEO device until one is removed", () => {
     expect(canAddCEODevice(4)).toBe(true);
     expect(canAddCEODevice(5)).toBe(false);
+  });
+
+  it("accepts a verified browser passkey even when the phone backs it up", () => {
+    expect(isAcceptableWebPasskey(true)).toBe(true);
+    expect(isAcceptableWebPasskey(false)).toBe(false);
+    expect(isAcceptableWebPasskey(undefined)).toBe(false);
   });
 
   it("marks CEO enrollments as additional while other roles retain replacement rules", () => {

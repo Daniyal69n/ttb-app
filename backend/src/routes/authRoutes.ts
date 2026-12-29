@@ -20,7 +20,7 @@ import { AccountApproval, AuditLog, DeviceChallenge, Notification, RegisteredDev
 import { accessToken, hashPassword, isCurrentAuthVersion, refreshToken, verifyPassword } from "../services/authService.js";
 import { nextEmployeeCode } from "../services/employeeIds.js";
 import { parseDevicePublicKey, verifyDeviceProof } from "../services/deviceProof.js";
-import { canAddCEODevice, deviceRequestType } from "../services/devicePolicy.js";
+import { canAddCEODevice, deviceRequestType, isAcceptableWebPasskey } from "../services/devicePolicy.js";
 import { fail, ok } from "../utils/http.js";
 
 export const authRoutes = Router();
@@ -311,16 +311,19 @@ authRoutes.post("/webauthn/register/verify", webAuthnLimiter, async (req, res) =
   if (!verification.verified) {
     return fail(res, 401, "Passkey registration could not be verified", "WEBAUTHN_PROOF_INVALID");
   }
-  if (registrationResponse.authenticatorAttachment !== "platform") {
+  if (
+    registrationResponse.authenticatorAttachment &&
+    registrationResponse.authenticatorAttachment !== "platform"
+  ) {
     return fail(res, 403, "Use a passkey stored on this device", "PASSKEY_NOT_DEVICE_BOUND");
   }
   const { credential, credentialDeviceType, credentialBackedUp, userVerified } =
     verification.registrationInfo;
-  if (!userVerified || credentialDeviceType !== "singleDevice" || credentialBackedUp) {
+  if (!isAcceptableWebPasskey(userVerified)) {
     return fail(
       res,
       403,
-      "This authenticator is not a device-bound passkey. Use a local device authenticator.",
+      "Confirm the passkey with fingerprint, face, or screen lock.",
       "PASSKEY_NOT_DEVICE_BOUND",
     );
   }
@@ -568,13 +571,7 @@ authRoutes.post("/webauthn/login/verify", webAuthnLimiter, async (req, res) => {
     webauthnCredentialId: parsed.data.credential.id,
     status: { $in: ["Active", "Pending"] },
   });
-  if (
-    !device ||
-    !device.webauthnCredentialId ||
-    !device.webauthnPublicKey ||
-    device.webauthnDeviceType !== "singleDevice" ||
-    device.webauthnBackedUp
-  ) {
+  if (!device || !device.webauthnCredentialId || !device.webauthnPublicKey) {
     return fail(res, 401, "Passkey device is not eligible", "WEBAUTHN_PROOF_INVALID");
   }
   const verification = await verifyAuthenticationResponse({
@@ -592,9 +589,7 @@ authRoutes.post("/webauthn/login/verify", webAuthnLimiter, async (req, res) => {
   });
   if (
     !verification.verified ||
-    !verification.authenticationInfo.userVerified ||
-    verification.authenticationInfo.credentialDeviceType !== "singleDevice" ||
-    verification.authenticationInfo.credentialBackedUp
+    !isAcceptableWebPasskey(verification.authenticationInfo.userVerified)
   ) {
     return fail(res, 401, "Secure browser device verification failed", "WEBAUTHN_PROOF_INVALID");
   }

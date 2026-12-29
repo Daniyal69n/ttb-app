@@ -448,16 +448,8 @@ class _SalaryAdvanceManagementScreenState
         ),
       );
     }
-    final dashboard = _dashboard;
-    final historyItems = dashboard == null
-        ? const <SalaryAdvanceRecord>[]
-        : dashboard.items
-              .where(
-                (item) =>
-                    _historyEmployeeId == null ||
-                    item.employeeId == _historyEmployeeId,
-              )
-              .toList(growable: false);
+    final dashboard = _dashboard?.forEmployee(_historyEmployeeId);
+    final historyItems = dashboard?.items ?? const <SalaryAdvanceRecord>[];
     return Scaffold(
       backgroundColor: AppColors.black,
       appBar: AppBar(
@@ -495,6 +487,7 @@ class _SalaryAdvanceManagementScreenState
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String?>(
+                      key: ValueKey(_historyEmployeeId),
                       initialValue: _historyEmployeeId,
                       decoration: const InputDecoration(
                         labelText: 'Employee-wise history',

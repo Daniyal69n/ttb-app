@@ -17,6 +17,13 @@ class _FakeAdvanceService implements PayrollService {
       role: 'Employee',
       monthlySalary: 30000,
     ),
+    PayrollEmployee(
+      id: 'employee-no-advance',
+      employeeId: 'EMP-02',
+      name: 'Hira Khan',
+      role: 'Employee',
+      monthlySalary: 28000,
+    ),
   ];
 
   @override
@@ -79,6 +86,54 @@ void main() {
     );
     expect(find.text('Ayesha Khan'), findsOneWidget);
     expect(find.text('Active'), findsOneWidget);
+  });
+
+  testWidgets('employee filter shows only that employee advance totals', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SalaryAdvanceManagementScreen(
+          session: AuthSession(
+            user: const AuthUser(
+              id: 'ceo-id',
+              email: 'ceo@example.test',
+              role: UserRole.ceoSuperAdmin,
+            ),
+          ),
+          service: _FakeAdvanceService(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('All employees'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('All employees'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hira Khan').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('PKR 0.00'), findsWidgets);
+    expect(find.text('No salary advances yet.'), findsOneWidget);
+    expect(find.text('PKR 20000.00'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('Hira Khan'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Hira Khan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ayesha Khan').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('PKR 20000.00'), findsWidgets);
+    expect(find.text('PKR 15000.00'), findsWidgets);
+    expect(find.text('Ayesha Khan'), findsWidgets);
   });
 
   testWidgets('GM cannot open salary advance amounts', (tester) async {
