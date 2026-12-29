@@ -308,7 +308,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
     final result = await showDialog<_ReviewDecision>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(override ? 'CEO override review' : 'Review report'),
+        title: Text(override ? 'Director override review' : 'Review report'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -327,7 +327,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
                   controller: reason,
                   maxLength: 500,
                   decoration: const InputDecoration(
-                    labelText: 'CEO override reason (required)',
+                    labelText: 'Director override reason (required)',
                   ),
                 ),
             ],
@@ -575,7 +575,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
                   TextButton(
                     onPressed: _isUpdating ? null : () => _review(report),
                     child: Text(
-                      _canOverride(report) ? 'CEO review / override' : 'Review',
+                      _canOverride(report) ? 'Director review / override' : 'Review',
                     ),
                   ),
                 ],
@@ -598,7 +598,7 @@ class _DailyWorkReportsScreenState extends State<DailyWorkReportsScreen> {
                             : () =>
                                   _review(report, correctionId: correction.id),
                         child: Text(
-                          _canOverride(report) ? 'CEO decide' : 'Decide',
+                          _canOverride(report) ? 'Director decide' : 'Decide',
                         ),
                       ),
                     ],

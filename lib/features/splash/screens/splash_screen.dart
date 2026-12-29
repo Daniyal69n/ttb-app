@@ -71,10 +71,9 @@ class _SplashScreenState extends State<SplashScreen>
     if (session == null) {
       Navigator.of(context).pushReplacementNamed(AppRoutes.login);
     } else {
-      Navigator.of(context).pushReplacementNamed(
-        AppRoutes.dashboardForRole(session.user.role),
-        arguments: session,
-      );
+      Navigator.of(
+        context,
+      ).pushReplacementNamed(AppRoutes.homeFor(session), arguments: session);
     }
   }
 

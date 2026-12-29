@@ -254,6 +254,10 @@ void main() {
   });
 
   testWidgets('GM dashboard opens own staff attendance', (tester) async {
+    tester.view.physicalSize = const Size(393, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final history = _FakeAttendanceOversightService();
     const userId = 'gm-navigation-test';
     await tester.pumpWidget(
@@ -280,6 +284,7 @@ void main() {
       250,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.text('My Staff Attendance'));
     await tester.tap(find.text('My Staff Attendance'));
     await tester.pumpAndSettle();
     expect(find.byType(StaffAttendanceScreen), findsOneWidget);

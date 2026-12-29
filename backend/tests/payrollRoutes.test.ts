@@ -17,10 +17,12 @@ describe("CEO payroll route access", () => {
       request(app).get("/api/payroll/annual?year=2026"),
       request(app).get("/api/payroll/holidays"),
       request(app).post("/api/payroll/holidays").send({}),
+      request(app).get("/api/payroll/advances"),
+      request(app).post("/api/payroll/advances").send({}),
     ]);
 
     expect(responses.map((response) => response.status)).toEqual([
-      401, 401, 401, 401, 401, 401,
+      401, 401, 401, 401, 401, 401, 401, 401,
     ]);
   });
 
@@ -48,9 +50,14 @@ describe("CEO payroll route access", () => {
       const response = await request(createApp())
         .get("/api/payroll/employees")
         .set("Authorization", `Bearer ${token}`);
+      const advances = await request(createApp())
+        .get("/api/payroll/advances")
+        .set("Authorization", `Bearer ${token}`);
 
       expect(response.status).toBe(403);
       expect(response.body.error.code).toBe("FORBIDDEN");
+      expect(advances.status).toBe(403);
+      expect(advances.body.error.code).toBe("FORBIDDEN");
     },
   );
 });

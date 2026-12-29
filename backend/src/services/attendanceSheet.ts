@@ -29,6 +29,10 @@ const attendanceLabel: Record<AttendanceCode, string> = {
 
 const adminRoles = ["GM Admin", "Tentative Sheet Admin", "Store Keeper", "CEO Super Admin"];
 
+function displayRole(role: string) {
+  return role === "CEO Super Admin" ? "Director" : role;
+}
+
 export async function attendanceRoster() {
   return User.find({ status: "Approved" })
     .select("fullName employeeId role")
@@ -222,7 +226,7 @@ export async function buildAttendanceWorkbook(options: {
         key,
         person.employeeId || "",
         person.fullName,
-        person.role,
+        displayRole(person.role),
         code,
         code ? attendanceLabel[code] : weekdayIndex(year, month, day) === 0 ? "Sunday" : "",
       ]);

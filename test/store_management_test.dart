@@ -157,6 +157,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('CEO can open the same inventory from Office Inventory', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: CeoSuperAdminDashboardScreen(
+          session: _session(UserRole.ceoSuperAdmin),
+        ),
+        routes: {
+          AppRoutes.storeManagement: (context) => StoreManagementScreen(
+            session: ModalRoute.of(context)!.settings.arguments! as AuthSession,
+          ),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Office Inventory'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Office Inventory'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Store Management'), findsOneWidget);
+    expect(find.text('Total Items'), findsOneWidget);
+    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('GM dashboard hides store duty until the CEO grants it', (
     tester,
   ) async {
@@ -177,7 +213,42 @@ void main() {
 
     expect(find.text('No duties assigned'), findsOneWidget);
     expect(find.text('Store Management'), findsNothing);
+    expect(find.text('Office Inventory'), findsNothing);
     expect(find.text('Account Approval Requests'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('GM sees Office Inventory after the Director grants it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: GmAdminDashboardScreen(
+          session: AuthSession(
+            user: AuthUser(
+              id: 'gm-office-inventory',
+              email: 'gm@test.invalid',
+              displayName: 'Test GM',
+              role: UserRole.gmAdministrator,
+              authorities: const {'officeInventory'},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Office Inventory'), findsNothing);
+    await tester.tap(find.byTooltip('Show duties'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Office Inventory'), findsOneWidget);
+    expect(find.text('Store Management'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

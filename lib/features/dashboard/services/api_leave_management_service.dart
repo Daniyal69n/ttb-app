@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:geolocator/geolocator.dart';
+
 import '../../../core/network/api_client.dart';
 import '../models/leave_management_data.dart';
 import 'leave_management_service.dart';
@@ -27,35 +29,62 @@ class ApiLeaveManagementService implements LeaveManagementService {
     LeaveApplicationDraft draft,
   ) async {
     try {
-      final response = await ApiClient.instance.post('/leave', {
-        'category': draft.type.code,
-        'fromDate': _dateKey(draft.fromDate),
-        'toDate': _dateKey(draft.toDate),
-        'dayBreakdown': draft.dayBreakdown
-            .map(
-              (day) => {
-                'date': _dateKey(day.date),
-                'part': day.part == null ? null : _partCode(day.part!),
-              },
-            )
-            .toList(),
-        'reason': draft.reason,
-        if (draft.executiveExtension) 'executiveExtension': true,
-        if (draft.doctorAttachmentBytes != null)
-          'doctorAttachment': {
-            'fileName': draft.doctorAttachmentName,
-            'contentType': draft.doctorAttachmentContentType,
-            'dataBase64': base64Encode(draft.doctorAttachmentBytes!),
-          },
-        if (draft.startMinuteOfDay != null)
-          'fromTime': _timeKey(draft.startMinuteOfDay!),
-        if (draft.endMinuteOfDay != null)
-          'toTime': _timeKey(draft.endMinuteOfDay!),
-      }, authenticated: true);
+      final response = await ApiClient.instance.post(
+        '/leave',
+        await _leavePayload(draft),
+        authenticated: true,
+      );
       return _application(_map(response['data']), null);
     } on ApiException catch (error) {
       throw LeaveManagementServiceException(error.message);
     }
+  }
+
+  @override
+  Future<LeaveApplication> updateApplication({
+    required String applicationId,
+    required LeaveApplicationDraft draft,
+  }) async {
+    try {
+      final response = await ApiClient.instance.patch(
+        '/leave/$applicationId',
+        await _leavePayload(draft),
+        authenticated: true,
+      );
+      return _application(_map(response['data']), null);
+    } on ApiException catch (error) {
+      throw LeaveManagementServiceException(error.message);
+    }
+  }
+
+  Future<Map<String, dynamic>> _leavePayload(LeaveApplicationDraft draft) async {
+    final location = await _leaveLocation();
+    return {
+      'category': draft.type.code,
+      'fromDate': _dateKey(draft.fromDate),
+      'toDate': _dateKey(draft.toDate),
+      'dayBreakdown': draft.dayBreakdown
+          .map(
+            (day) => {
+              'date': _dateKey(day.date),
+              'part': day.part == null ? null : _partCode(day.part!),
+            },
+          )
+          .toList(),
+      'reason': draft.reason,
+      if (draft.executiveExtension) 'executiveExtension': true,
+      if (draft.doctorAttachmentBytes != null)
+        'doctorAttachment': {
+          'fileName': draft.doctorAttachmentName,
+          'contentType': draft.doctorAttachmentContentType,
+          'dataBase64': base64Encode(draft.doctorAttachmentBytes!),
+        },
+      if (draft.startMinuteOfDay != null)
+        'fromTime': _timeKey(draft.startMinuteOfDay!),
+      if (draft.endMinuteOfDay != null)
+        'toTime': _timeKey(draft.endMinuteOfDay!),
+      ...?location,
+    };
   }
 
   @override
@@ -142,6 +171,31 @@ class ApiLeaveManagementService implements LeaveManagementService {
       throw LeaveManagementServiceException(error.message);
     }
   }
+
+  @override
+  Future<void> saveEmployeePolicy({
+    required String userId,
+    required Map<LeaveType, double> annualEntitlements,
+    bool useCompanyDefault = false,
+  }) async {
+    try {
+      await ApiClient.instance.patch('/leave/policy/employee', {
+        'userId': userId,
+        'useCompanyDefault': useCompanyDefault,
+        if (!useCompanyDefault)
+          'annualEntitlements': {
+            for (final type in const [
+              LeaveType.casual,
+              LeaveType.sick,
+              LeaveType.extraordinary,
+            ])
+              type.code: annualEntitlements[type],
+          },
+      }, authenticated: true);
+    } on ApiException catch (error) {
+      throw LeaveManagementServiceException(error.message);
+    }
+  }
 }
 
 LeaveManagementOverview _overview(Map<String, dynamic> data) {
@@ -162,6 +216,15 @@ LeaveManagementOverview _overview(Map<String, dynamic> data) {
     ).map((row) => _application(_map(row), policy)).toList(growable: false),
     canViewTeamLeaves: data['canViewTeamLeaves'] == true,
     canApproveLeaves: data['canApproveLeaves'] == true,
+    employees: _listOrEmpty(data['employees']).map((row) {
+      final item = _map(row);
+      return LeavePolicyEmployee(
+        id: _string(item['id']),
+        fullName: item['fullName'] as String? ?? 'Employee',
+        employeeId: item['employeeId'] as String? ?? '',
+        role: item['role'] as String? ?? '',
+      );
+    }).toList(growable: false),
   );
 }
 
@@ -183,6 +246,18 @@ LeavePolicy _policy(Map<String, dynamic> json) {
       if (rawEntitlements['EOL'] is num)
         LeaveType.extraordinary: _number(rawEntitlements['EOL']),
     },
+    employeeEntitlements: _listOrEmpty(json['employeeEntitlements']).map((row) {
+      final item = _map(row);
+      return EmployeeLeaveEntitlement(
+        userId: _string(item['userId']),
+        annualEntitlements: {
+          if (item['CL'] is num) LeaveType.casual: _number(item['CL']),
+          if (item['SL'] is num) LeaveType.sick: _number(item['SL']),
+          if (item['EOL'] is num)
+            LeaveType.extraordinary: _number(item['EOL']),
+        },
+      );
+    }).toList(growable: false),
     holidays: _listOrEmpty(json['holidays']).map(_date),
     gazettedHolidays: _listOrEmpty(json['gazettedHolidays']).map(_date),
     companyHolidays: json['companyHolidays'] == null
@@ -291,7 +366,8 @@ TeamLeaveRecord _teamLeave(Map<String, dynamic> json) {
       : const <String, dynamic>{};
   return TeamLeaveRecord(
     employeeId: user['_id']?.toString() ?? '',
-    employeeName: user['fullName'] is String && (user['fullName'] as String).isNotEmpty
+    employeeName:
+        user['fullName'] is String && (user['fullName'] as String).isNotEmpty
         ? user['fullName'] as String
         : 'Unknown employee',
     department: user['role'] as String? ?? '',
@@ -401,3 +477,26 @@ List<dynamic> _list(Object? value) {
 }
 
 List<dynamic> _listOrEmpty(Object? value) => value is List ? value : const [];
+
+Future<Map<String, Object>?> _leaveLocation() async {
+  try {
+    final permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      return null;
+    }
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: Duration(seconds: 8),
+      ),
+    );
+    return {
+      'latitude': position.latitude,
+      'longitude': position.longitude,
+      'accuracy': position.accuracy,
+    };
+  } catch (_) {
+    return null;
+  }
+}

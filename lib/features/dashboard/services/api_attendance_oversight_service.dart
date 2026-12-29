@@ -1,6 +1,7 @@
 import '../../../core/network/api_client.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/employee_location.dart';
+import 'attendance_location_label.dart';
 import 'attendance_preview_data.dart';
 
 class AttendanceOversightResult {
@@ -127,6 +128,18 @@ class ApiAttendanceOversightService implements AttendanceOversightService {
       }
       page++;
     }
+    for (final record in records) {
+      record.checkInAddress = await resolveAttendancePlace(
+        address: record.checkInAddress,
+        location: record.checkInLocation,
+      );
+      if (record.checkOutAt != null) {
+        record.checkOutAddress = await resolveAttendancePlace(
+          address: record.checkOutAddress,
+          location: record.checkOutLocation,
+        );
+      }
+    }
     return AttendanceOversightResult(
       records: records,
       corrections: corrections,
@@ -168,12 +181,12 @@ class ApiAttendanceOversightService implements AttendanceOversightService {
       date: date,
       checkInAt: checkInAt,
       checkInLocation: _location(checkIn, checkInAt),
-      checkInAddress: checkIn?['address'] as String?,
+      checkInAddress: readableAttendancePlace(checkIn?['address'] as String?),
       checkOutAt: checkOutAt,
       checkOutLocation: checkOut == null || checkOutAt == null
           ? null
           : _location(checkOut, checkOutAt),
-      checkOutAddress: checkOut?['address'] as String?,
+      checkOutAddress: readableAttendancePlace(checkOut?['address'] as String?),
     );
   }
 

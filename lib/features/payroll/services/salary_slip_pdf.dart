@@ -14,8 +14,12 @@ class SalarySlipPdf {
     required int year,
   }) async {
     final document = pw.Document();
-    final gross = record.monthlySalary + record.adjustmentTotal;
-    final totalDeduction = record.deduction;
+    final otherDeductions =
+        record.adjustmentTotal < 0 ? -record.adjustmentTotal : 0.0;
+    final extraPay = record.adjustmentTotal > 0 ? record.adjustmentTotal : 0.0;
+    final gross = record.monthlySalary + extraPay;
+    final totalDeduction =
+        record.deduction + otherDeductions + record.salaryAdvanceRecovery;
 
     document.addPage(
       pw.Page(
@@ -123,8 +127,8 @@ class SalarySlipPdf {
                   child: pw.Column(
                     children: [
                       _amountRow('LWP DEDUCTION', record.deduction),
-                      _amountRow('INCOME TAX', 0),
-                      _amountRow('EMPLOYEE ADVANCE', 0),
+                      _amountRow('OTHER DEDUCTIONS', otherDeductions),
+                      _amountRow('SALARY ADVANCE RECOVERY', record.salaryAdvanceRecovery),
                     ],
                   ),
                 ),

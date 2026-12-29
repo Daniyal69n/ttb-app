@@ -15,7 +15,7 @@ extension UserRoleAuthority on UserRole {
     UserRole.administrator => 'Tentative Sheet Admin',
     UserRole.storeKeeper => 'Store Keeper',
     UserRole.gmAdministrator => 'GM',
-    UserRole.ceoSuperAdmin => 'CEO',
+    UserRole.ceoSuperAdmin => 'Director',
   };
 }
 
@@ -41,6 +41,19 @@ class AuthUser {
   bool hasDuty(String duty) => authorities.contains(duty);
 
   bool hasAnyDuty(Iterable<String> duties) => duties.any(authorities.contains);
+
+  bool get hasProfilePhoto =>
+      profile.photoUrl != null && profile.photoUrl!.trim().isNotEmpty;
+
+  AuthUser copyWith({EmployeeProfile? profile}) => AuthUser(
+    id: id,
+    email: email,
+    role: role,
+    employeeId: employeeId,
+    displayName: displayName,
+    profile: profile ?? this.profile,
+    authorities: authorities,
+  );
 }
 
 class EmployeeProfile {
@@ -65,6 +78,18 @@ class EmployeeProfile {
   final String? emergencyContactName;
   final String? emergencyContactPhone;
   final String? photoUrl;
+
+  EmployeeProfile copyWith({String? photoUrl}) => EmployeeProfile(
+    phoneNumber: phoneNumber,
+    department: department,
+    jobTitle: jobTitle,
+    supervisorName: supervisorName,
+    dateOfBirth: dateOfBirth,
+    address: address,
+    emergencyContactName: emergencyContactName,
+    emergencyContactPhone: emergencyContactPhone,
+    photoUrl: photoUrl ?? this.photoUrl,
+  );
 }
 
 class AuthSession {
@@ -72,4 +97,7 @@ class AuthSession {
 
   final AuthUser user;
   final DateTime? expiresAt;
+
+  AuthSession copyWith({AuthUser? user}) =>
+      AuthSession(user: user ?? this.user, expiresAt: expiresAt);
 }

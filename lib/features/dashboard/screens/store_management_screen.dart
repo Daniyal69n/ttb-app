@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/widgets/profile_avatar.dart';
 import '../../auth/models/auth_session.dart';
 import '../services/store_preview_data.dart';
 
@@ -33,8 +34,7 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
   bool get _isStoreKeeper => widget.session.user.role == UserRole.storeKeeper;
 
   String get _title => switch (_section) {
-    _StoreSection.dashboard =>
-      _isStoreKeeper ? 'Store' : 'Store Management',
+    _StoreSection.dashboard => _isStoreKeeper ? 'Store' : 'Store Management',
     _StoreSection.inventory => 'Current Inventory',
     _StoreSection.stockIn => 'Stock In',
     _StoreSection.issue => 'Issue Item',
@@ -49,12 +49,12 @@ class _StoreManagementScreenState extends State<StoreManagementScreen> {
   Widget build(BuildContext context) {
     if (widget.session.user.role != UserRole.ceoSuperAdmin &&
         widget.session.user.role != UserRole.storeKeeper &&
-        !widget.session.user.hasDuty('store')) {
+        !widget.session.user.hasAnyDuty(const ['store', 'officeInventory'])) {
       return const Scaffold(
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'Store Management access is required.',
+            'Store Management or Office Inventory access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),
@@ -280,7 +280,7 @@ class _StoreDrawer extends StatelessWidget {
             child: Text(
               isStoreKeeper
                   ? 'Store keeper access'
-                  : 'Authorized store access · CEO / GM',
+                  : 'Authorized store access · Director / GM',
               style: TextStyle(
                 color: AppColors.white.withValues(alpha: 0.55),
                 fontSize: 11,
@@ -374,13 +374,21 @@ class _StoreDashboard extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        Text(
-          'Welcome, ${actor.displayName ?? 'Store team'}',
-          style: const TextStyle(
-            color: AppColors.white,
-            fontSize: 21,
-            fontWeight: FontWeight.w700,
-          ),
+        Row(
+          children: [
+            ProfileAvatar(photoUrl: actor.profile.photoUrl),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                'Welcome, ${actor.displayName ?? 'Store team'}',
+                style: const TextStyle(
+                  color: AppColors.white,
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 4),
         Text(

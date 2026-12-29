@@ -44,6 +44,26 @@ class _FakeLeaveService implements LeaveManagementService {
   }
 
   @override
+  Future<LeaveApplication> updateApplication({
+    required String applicationId,
+    required LeaveApplicationDraft draft,
+  }) async {
+    submittedDraft = draft;
+    return LeaveApplication(
+      id: applicationId,
+      employeeId: draft.employeeId,
+      type: draft.type,
+      fromDate: draft.fromDate,
+      toDate: draft.toDate,
+      days: draft.days,
+      reason: draft.reason,
+      submittedAt: DateTime(2026, 12, 2),
+      status: LeaveStatus.pending,
+      dayBreakdown: draft.dayBreakdown,
+    );
+  }
+
+  @override
   Future<LeaveApplication> cancelApplication({
     required String employeeId,
     required String applicationId,
@@ -77,6 +97,13 @@ class _FakeLeaveService implements LeaveManagementService {
     savedCompanyHolidays = companyHolidays?.toList();
     savedActive = active;
   }
+
+  @override
+  Future<void> saveEmployeePolicy({
+    required String userId,
+    required Map<LeaveType, double> annualEntitlements,
+    bool useCompanyDefault = false,
+  }) async {}
 }
 
 AuthSession _session(UserRole role) => AuthSession(
@@ -171,13 +198,18 @@ Future<void> _pumpLeaveScreen(
   WidgetTester tester, {
   required AuthSession session,
   required LeaveManagementService service,
+  bool initialPolicyTab = false,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.dark,
       home: Scaffold(
         body: SafeArea(
-          child: LeaveManagementScreen(session: session, service: service),
+          child: LeaveManagementScreen(
+            session: session,
+            service: service,
+            initialPolicyTab: initialPolicyTab,
+          ),
         ),
       ),
     ),
@@ -385,7 +417,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('CEO Leave Policy'), findsOneWidget);
+    expect(find.text('Director Leave Policy'), findsOneWidget);
   });
 
   testWidgets('configured service receives confirmed valid leave draft', (
@@ -471,7 +503,7 @@ void main() {
     expect(find.text('Policy'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Policy'));
     await tester.pumpAndSettle();
-    expect(find.text('CEO Leave Policy'), findsOneWidget);
+    expect(find.text('Director Leave Policy'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).at(0), '12');
     await tester.enterText(find.byType(TextFormField).at(1), '10');
@@ -550,4 +582,64 @@ void main() {
       expect(find.textContaining('Application submitted'), findsNothing);
     },
   );
+
+  testWidgets('pending leave dates can be edited and employee policy is selectable', (
+    tester,
+  ) async {
+    final overview = _overview();
+    await _pumpLeaveScreen(
+      tester,
+      session: _session(UserRole.employee),
+      service: _FakeLeaveService(overview),
+    );
+    await _reveal(tester, find.text('View Details').first);
+    await tester.tap(find.text('View Details').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Edit leave dates'));
+    await tester.tap(find.text('Edit leave dates'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit leave dates'), findsOneWidget);
+    expect(
+      find.text('Save leave dates', skipOffstage: false),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('director can select an employee for a separate leave policy', (
+    tester,
+  ) async {
+    await _pumpLeaveScreen(
+      tester,
+      session: _session(UserRole.ceoSuperAdmin),
+      initialPolicyTab: true,
+      service: _FakeLeaveService(
+        LeaveManagementOverview(
+          balances: const [],
+          applications: const [],
+          employees: const [
+            LeavePolicyEmployee(
+              id: 'employee-42',
+              fullName: 'Ayesha Khan',
+              employeeId: 'EMP-42',
+              role: 'Employee',
+            ),
+          ],
+          policy: LeavePolicy(
+            allowPastDates: false,
+            weekendsCountAsLeave: true,
+            holidaysCountAsLeave: true,
+            allowPendingCancellation: true,
+            annualEntitlements: const {LeaveType.casual: 10},
+            isActive: true,
+          ),
+        ),
+      ),
+    );
+    await _reveal(tester, find.text('Employee leave policy'));
+    expect(find.text('Employee leave policy'), findsOneWidget);
+    expect(find.text('Select employee'), findsOneWidget);
+    await tester.tap(find.text('Select employee'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ayesha Khan · EMP-42'), findsOneWidget);
+  });
 }

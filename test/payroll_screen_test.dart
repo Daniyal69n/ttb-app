@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:opsdesk/features/auth/models/auth_session.dart';
 import 'package:opsdesk/features/payroll/models/payroll_data.dart';
+import 'package:opsdesk/features/payroll/models/salary_advance_data.dart';
 import 'package:opsdesk/features/payroll/screens/ceo_payroll_screen.dart';
 import 'package:opsdesk/features/payroll/services/payroll_service.dart';
 
@@ -112,6 +113,54 @@ class _FakePayrollService implements PayrollService {
     required String payrollId,
     required List<int> pdfBytes,
   }) async => 'https://cloudinary.example.test/salary-slip.pdf';
+
+  @override
+  Future<SalaryAdvanceDashboard> getSalaryAdvances() async =>
+      const SalaryAdvanceDashboard(
+        totalAdvanceGiven: 0,
+        totalAdvanceRecovered: 0,
+        totalOutstanding: 0,
+        activeAdvances: 0,
+        completedAdvances: 0,
+        items: [],
+        repayments: [],
+      );
+
+  @override
+  Future<SalaryAdvanceRecord> createSalaryAdvance({
+    required String employeeId,
+    required double totalAmount,
+    required double monthlyDeduction,
+    required DateTime advanceDate,
+    required String firstDeductionMonth,
+    required String reason,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<SalaryAdvanceRecord> adjustSalaryAdvance({
+    required String advanceId,
+    double? monthlyDeduction,
+    double? remainingBalance,
+    required String reason,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<SalaryAdvanceRecord> cancelSalaryAdvance({
+    required String advanceId,
+    required String reason,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<SalaryAdvanceRecord> repaySalaryAdvance({
+    required String advanceId,
+    required double amount,
+    required String reason,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<List<SalaryAdvanceRepayment>> getSalaryAdvanceRepayments(
+    String advanceId,
+  ) async => const [];
 }
 
 PayrollSummary _summary() => const PayrollSummary(
@@ -180,7 +229,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('CEO access is required.'), findsOneWidget);
+    expect(find.text('Director access is required.'), findsOneWidget);
     expect(find.text('PKR 30000.00'), findsNothing);
   });
 

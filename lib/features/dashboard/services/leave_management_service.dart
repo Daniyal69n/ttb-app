@@ -10,6 +10,11 @@ abstract interface class LeaveManagementService {
 
   Future<LeaveApplication> submitApplication(LeaveApplicationDraft draft);
 
+  Future<LeaveApplication> updateApplication({
+    required String applicationId,
+    required LeaveApplicationDraft draft,
+  });
+
   Future<LeaveApplication> cancelApplication({
     required String employeeId,
     required String applicationId,
@@ -33,6 +38,12 @@ abstract interface class LeaveManagementService {
     required bool active,
     Iterable<DateTime> gazettedHolidays = const [],
     Iterable<DateTime>? companyHolidays,
+  });
+
+  Future<void> saveEmployeePolicy({
+    required String userId,
+    required Map<LeaveType, double> annualEntitlements,
+    bool useCompanyDefault = false,
   });
 }
 
@@ -68,6 +79,12 @@ class UnconfiguredLeaveManagementService implements LeaveManagementService {
       Future.error(const LeaveManagementServiceUnavailableException());
 
   @override
+  Future<LeaveApplication> updateApplication({
+    required String applicationId,
+    required LeaveApplicationDraft draft,
+  }) => Future.error(const LeaveManagementServiceUnavailableException());
+
+  @override
   Future<LeaveApplication> cancelApplication({
     required String employeeId,
     required String applicationId,
@@ -94,5 +111,12 @@ class UnconfiguredLeaveManagementService implements LeaveManagementService {
     required bool active,
     Iterable<DateTime> gazettedHolidays = const [],
     Iterable<DateTime>? companyHolidays,
+  }) => Future.error(const LeaveManagementServiceUnavailableException());
+
+  @override
+  Future<void> saveEmployeePolicy({
+    required String userId,
+    required Map<LeaveType, double> annualEntitlements,
+    bool useCompanyDefault = false,
   }) => Future.error(const LeaveManagementServiceUnavailableException());
 }

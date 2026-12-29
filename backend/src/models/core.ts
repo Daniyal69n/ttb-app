@@ -34,6 +34,7 @@ const userSchema = new Schema({
     type: [String],
     enum: [
       "store",
+      "officeInventory",
       "tentativeSheet",
       "leaveApproval",
       "employeeLeave",
@@ -159,6 +160,12 @@ const leavePolicySchema = new Schema({
   holidays: { type: [String], default: [] },
   gazettedHolidays: { type: [String], default: [] },
   companyHolidays: { type: [String], default: [] },
+  employeeEntitlements: [{
+    user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    CL: { type: Number, required: true, min: 0 },
+    SL: { type: Number, required: true, min: 0 },
+    EOL: { type: Number, required: true, min: 0 },
+  }],
   updatedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
 }, { timestamps: true });
 export const LeavePolicy = mongoose.models.LeavePolicy || mongoose.model("LeavePolicy", leavePolicySchema);
@@ -177,6 +184,7 @@ export const LeaveApplication = mongoose.models.LeaveApplication || mongoose.mod
   approver: { type: Schema.Types.ObjectId, ref: "User" },
   decidedAt: Date,
   reasonForDecision: String,
+  submissionLocation: { latitude: Number, longitude: Number, address: String, accuracy: Number },
   executiveApprovalRequired: { type: Boolean, default: false },
   calendarLocked: { type: Boolean, default: false },
   doctorNote: { publicId: String, secureUrl: String, originalName: String },
@@ -216,7 +224,7 @@ export const InventoryItem = mongoose.models.InventoryItem || mongoose.model("In
 export const StockTransaction = mongoose.models.StockTransaction || mongoose.model("StockTransaction", new Schema({
   item: ref("InventoryItem"),
   quantity: { type: Number, required: true, min: 1 },
-  type: { type: String, enum: ["Stock In", "Stock Out", "Issue", "Return", "Damage", "Lost", "In Use"], required: true, index: true },
+  type: { type: String, enum: ["Stock In", "Stock Out", "Issue", "Return", "Damage", "Lost", "In Use", "Used"], required: true, index: true },
   employee: { type: Schema.Types.ObjectId, ref: "User" },
   recordedBy: ref("User"),
   recordedByRole: { type: String, required: true },
@@ -240,7 +248,7 @@ export const ItemIssue = mongoose.models.ItemIssue || mongoose.model("ItemIssue"
 export const ItemReturn = mongoose.models.ItemReturn || mongoose.model("ItemReturn", new Schema({
   issue: ref("ItemIssue"),
   quantity: { type: Number, required: true, min: 1 },
-  condition: { type: String, enum: ["Good", "Returned", "Damaged", "Lost", "InUse"], default: "Returned" },
+  condition: { type: String, enum: ["Good", "Returned", "Damaged", "Lost", "InUse", "Used"], default: "Returned" },
   receivedBy: ref("User"),
   notes: String,
 }, { timestamps: true }));
@@ -253,6 +261,7 @@ export const Expense = mongoose.models.Expense || mongoose.model("Expense", new 
   advanceBalanceBefore: { type: Number, default: 0, min: 0 },
   advanceBalanceAfter: { type: Number, default: 0, min: 0 },
   category: { type: String, required: true },
+  otherDetail: { type: String, trim: true, maxlength: 200 },
   description: String,
   expenseDate: { type: String, required: true },
   approvalStatus: { type: String, enum: ["Pending", "Approved", "Rejected", "Paid"], default: "Pending", index: true },

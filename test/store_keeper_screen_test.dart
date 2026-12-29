@@ -159,20 +159,30 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Safety vest (5 available)').last);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('person-search')), 'Ayesha');
+    await tester.enterText(find.byKey(const ValueKey('person-search')), 'A');
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
+    expect(find.text('Ayesha Khan (EMP-01)'), findsOneWidget);
+    await tester.tap(find.text('Ayesha Khan (EMP-01)'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ayesha Khan (EMP-01)').last);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField).at(0), '2');
-    await tester.enterText(find.byType(TextFormField).at(1), 'Site assignment');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Quantity'), '2');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Purpose'),
+      'Site assignment',
+    );
     await tester.ensureVisible(find.text('Record issue'));
     await tester.tap(find.text('Record issue'));
     await tester.pumpAndSettle();
 
     expect(store.items.single.usableStock, 3);
     expect(store.issues.single.outstanding, 2);
+    expect(find.text('Ayesha'), findsNothing);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('person-search')))
+          .controller
+          ?.text,
+      isEmpty,
+    );
 
     await tester.tap(find.text('Returns').last);
     await tester.pumpAndSettle();

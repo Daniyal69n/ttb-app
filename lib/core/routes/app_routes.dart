@@ -4,6 +4,7 @@ import '../../features/auth/models/auth_session.dart';
 import '../../features/auth/screens/forgot_password_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
 import '../../features/auth/screens/register_screen.dart';
+import '../../features/auth/screens/required_profile_photo_screen.dart';
 import '../../features/auth/screens/security_approval_dashboard_screen.dart';
 import '../../features/auth/services/auth_service.dart';
 import '../../features/auth/services/api_auth_service.dart';
@@ -32,6 +33,7 @@ abstract final class AppRoutes {
   static const login = '/login';
   static const forgotPassword = '/forgot-password';
   static const register = '/register';
+  static const requiredProfilePhoto = '/required-profile-photo';
   static const employeeDashboard = '/employee-dashboard';
   static const adminDashboard = '/admin-dashboard';
   static const gmAdminDashboard = '/gm-admin-dashboard';
@@ -53,6 +55,10 @@ abstract final class AppRoutes {
     UserRole.ceoSuperAdmin => ceoDashboard,
   };
 
+  static String homeFor(AuthSession session) => session.user.hasProfilePhoto
+      ? dashboardForRole(session.user.role)
+      : requiredProfilePhoto;
+
   static const AuthService _authService = ApiAuthService();
   static final SecurityApprovalService _securityApprovalService =
       const ApiSecurityApprovalService();
@@ -68,11 +74,23 @@ abstract final class AppRoutes {
     Widget child,
   ) => child;
 
+  static Widget _photoGate(AuthSession session, Widget child) =>
+      session.user.hasProfilePhoto
+      ? child
+      : RequiredProfilePhotoScreen(session: session);
+
   static final routes = <String, WidgetBuilder>{
     splash: (_) => const SplashScreen(authService: _authService),
     login: (_) => LoginScreen(authService: _authService),
     forgotPassword: (_) => ForgotPasswordScreen(authService: _authService),
     register: (_) => RegisterScreen(registrationService: _registrationService),
+    requiredProfilePhoto: (context) {
+      final session = ModalRoute.of(context)?.settings.arguments;
+      if (session is! AuthSession) {
+        return LoginScreen(authService: _authService);
+      }
+      return RequiredProfilePhotoScreen(session: session);
+    },
     employeeDashboard: (context) {
       final session = ModalRoute.of(context)?.settings.arguments;
       if (session is! AuthSession ||
@@ -83,14 +101,17 @@ abstract final class AppRoutes {
               session.user.role != UserRole.storeKeeper)) {
         return LoginScreen(authService: _authService);
       }
-      return _securityGate(
+      return _photoGate(
         session,
-        employeeDashboard,
-        EmployeeDashboardScreen(
-          session: session,
-          dashboardDataService: const ApiEmployeeDashboardDataService(),
-          dailySheetService: _tentativeSheetService,
-          leaveManagementService: _leaveManagementService,
+        _securityGate(
+          session,
+          employeeDashboard,
+          EmployeeDashboardScreen(
+            session: session,
+            dashboardDataService: const ApiEmployeeDashboardDataService(),
+            dailySheetService: _tentativeSheetService,
+            leaveManagementService: _leaveManagementService,
+          ),
         ),
       );
     },
@@ -100,12 +121,15 @@ abstract final class AppRoutes {
           session.user.role != UserRole.administrator) {
         return LoginScreen(authService: _authService);
       }
-      return _securityGate(
+      return _photoGate(
         session,
-        adminDashboard,
-        AdminDashboardScreen(
-          session: session,
-          sheetService: _tentativeSheetService,
+        _securityGate(
+          session,
+          adminDashboard,
+          AdminDashboardScreen(
+            session: session,
+            sheetService: _tentativeSheetService,
+          ),
         ),
       );
     },
@@ -115,10 +139,13 @@ abstract final class AppRoutes {
           session.user.role != UserRole.gmAdministrator) {
         return LoginScreen(authService: _authService);
       }
-      return _securityGate(
+      return _photoGate(
         session,
-        gmAdminDashboard,
-        GmAdminDashboardScreen(session: session),
+        _securityGate(
+          session,
+          gmAdminDashboard,
+          GmAdminDashboardScreen(session: session),
+        ),
       );
     },
     ceoDashboard: (context) {
@@ -127,10 +154,13 @@ abstract final class AppRoutes {
           session.user.role != UserRole.ceoSuperAdmin) {
         return LoginScreen(authService: _authService);
       }
-      return _securityGate(
+      return _photoGate(
         session,
-        ceoDashboard,
-        CeoSuperAdminDashboardScreen(session: session),
+        _securityGate(
+          session,
+          ceoDashboard,
+          CeoSuperAdminDashboardScreen(session: session),
+        ),
       );
     },
     storeManagement: (context) {
@@ -138,13 +168,16 @@ abstract final class AppRoutes {
       if (session is! AuthSession ||
           (session.user.role != UserRole.ceoSuperAdmin &&
               session.user.role != UserRole.storeKeeper &&
-              !session.user.hasDuty('store'))) {
+              !session.user.hasAnyDuty(const ['store', 'officeInventory']))) {
         return LoginScreen(authService: _authService);
       }
-      return _securityGate(
+      return _photoGate(
         session,
-        storeManagement,
-        StoreKeeperScreen(session: session),
+        _securityGate(
+          session,
+          storeManagement,
+          StoreKeeperScreen(session: session),
+        ),
       );
     },
     staffAttendance: (context) {

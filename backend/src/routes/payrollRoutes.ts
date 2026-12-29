@@ -13,7 +13,7 @@ import {
   LeavePolicy,
   User,
 } from "../models/core.js";
-import { Payroll, SalaryRecord } from "../models/payroll.js";
+import { Payroll, SalaryAdvance, SalaryAdvanceRepayment, SalaryRecord } from "../models/payroll.js";
 import {
   calculatePayrollAmounts,
   collectPayrollAbsences,
@@ -24,6 +24,8 @@ import {
   type PayrollLeaveApplication,
   type PayrollLeaveDay,
 } from "../services/payrollCalculations.js";
+import { payrollNetPayable } from "../services/salaryAdvanceCalculations.js";
+import { applySalaryAdvanceRecoveries } from "../services/salaryAdvancePayroll.js";
 import { fail, ok } from "../utils/http.js";
 
 export const payrollRoutes = Router();
@@ -126,6 +128,7 @@ function payrollDto(record: Record<string, any>) {
     lwpEquivalentDays: record.lwpEquivalentDays,
     deduction: record.deduction,
     adjustmentTotal: record.adjustmentTotal ?? 0,
+    salaryAdvanceRecovery: record.salaryAdvanceRecovery ?? 0,
     netPayable: record.netPayable,
     status: record.status,
     approvedAt: record.approvedAt?.toISOString?.() ?? null,
@@ -176,6 +179,9 @@ async function monthlySummary(period: string) {
     lwpDays: records.reduce((sum, item) => sum + item.lwpDays, 0),
     halfDays: records.reduce((sum, item) => sum + item.halfDays, 0),
     lwpDeduction: roundCurrency(records.reduce((sum, item) => sum + item.deduction, 0)),
+    salaryAdvanceRecovery: roundCurrency(
+      records.reduce((sum, item) => sum + (item.salaryAdvanceRecovery ?? 0), 0),
+    ),
     totalPayable: roundCurrency(records.reduce((sum, item) => sum + item.netPayable, 0)),
     pendingApprovals: records.filter((item) => item.status === "Pending").length,
     items: records.map((record) => payrollDto(record as Record<string, any>)),
@@ -230,13 +236,29 @@ async function calculateEmployeePayroll(
     absences.halfDays,
   );
   const existing = await Payroll.findOne({ employee: employee._id, period });
+  if (existing?.status === "Approved") return;
+  const employeeCode =
+    (await User.findById(employee._id).select("employeeId").lean())?.employeeId || "";
   if (existing) {
     const adjustmentTotal = existing.adjustmentTotal ?? 0;
-    const netPayable = roundCurrency(amounts.netPayable + adjustmentTotal);
+    const salaryAdvanceRecovery = await applySalaryAdvanceRecoveries({
+      employeeId: employee._id,
+      employeeCode,
+      period,
+      payrollId: existing._id,
+      actorId: createdBy,
+    });
+    const netPayable = payrollNetPayable(
+      monthlySalary,
+      amounts.deduction,
+      adjustmentTotal,
+      salaryAdvanceRecovery,
+    );
     existing.set({
       salaryRecord: salaryRecord._id,
       monthlySalary,
       ...amounts,
+      salaryAdvanceRecovery,
       netPayable,
       lwpDays: absences.lwpDays,
       halfDays: absences.halfDays,
@@ -256,6 +278,7 @@ async function calculateEmployeePayroll(
         lwpDays: absences.lwpDays,
         halfDays: absences.halfDays,
         deduction: amounts.deduction,
+        salaryAdvanceRecovery,
         netPayable,
       },
     });
@@ -269,6 +292,8 @@ async function calculateEmployeePayroll(
       salaryRecord: salaryRecord._id,
       monthlySalary,
       ...amounts,
+      salaryAdvanceRecovery: 0,
+      netPayable: amounts.netPayable,
       lwpDays: absences.lwpDays,
       halfDays: absences.halfDays,
       lwpDates: absences.lwpDates,
@@ -276,6 +301,21 @@ async function calculateEmployeePayroll(
       status: "Pending",
       createdBy,
     });
+    const salaryAdvanceRecovery = await applySalaryAdvanceRecoveries({
+      employeeId: employee._id,
+      employeeCode,
+      period,
+      payrollId: payroll._id,
+      actorId: createdBy,
+    });
+    payroll.salaryAdvanceRecovery = salaryAdvanceRecovery;
+    payroll.netPayable = payrollNetPayable(
+      monthlySalary,
+      amounts.deduction,
+      0,
+      salaryAdvanceRecovery,
+    );
+    await payroll.save();
   } catch (error) {
     if (
       typeof error !== "object" ||
@@ -300,6 +340,8 @@ async function calculateEmployeePayroll(
       lwpDays: absences.lwpDays,
       halfDays: absences.halfDays,
       deduction: amounts.deduction,
+      salaryAdvanceRecovery: payroll.salaryAdvanceRecovery ?? 0,
+      netPayable: payroll.netPayable,
     },
   });
 }
@@ -482,6 +524,352 @@ payrollRoutes.post("/attendance/half-day", async (req, res) => {
     status: day.status,
     halfDayAuthorizedAt: day.halfDayAuthorizedAt,
   });
+});
+
+function advanceDto(record: Record<string, any>) {
+  const employee = record.employee && typeof record.employee === "object" ? record.employee : null;
+  return {
+    id: record._id.toString(),
+    employeeId: employee?._id?.toString?.() || record.employee?.toString?.() || "",
+    employeeCode: record.employeeCode || employee?.employeeId || "",
+    employeeName: record.employeeName || employee?.fullName || "Unknown employee",
+    monthlySalary: record.monthlySalary,
+    totalAmount: record.totalAmount,
+    monthlyDeduction: record.monthlyDeduction,
+    remainingBalance: record.remainingBalance,
+    recoveredAmount: record.recoveredAmount ?? 0,
+    advanceDate: record.advanceDate,
+    firstDeductionMonth: record.firstDeductionMonth,
+    reason: record.reason,
+    status: record.status,
+    cancelledAt: record.cancelledAt?.toISOString?.() ?? null,
+    cancelReason: record.cancelReason ?? null,
+    completedAt: record.completedAt?.toISOString?.() ?? null,
+    createdAt: record.createdAt?.toISOString?.() ?? null,
+    auditHistory: (record.auditHistory || []).map((entry: Record<string, any>) => ({
+      action: entry.action,
+      reason: entry.reason,
+      at: entry.at?.toISOString?.() ?? null,
+      previousValue: entry.previousValue ?? null,
+      newValue: entry.newValue ?? null,
+    })),
+  };
+}
+
+function repaymentDto(record: Record<string, any>) {
+  return {
+    id: record._id.toString(),
+    employeeId: record.employee?.toString?.() || "",
+    employeeCode: record.employeeCode || "",
+    advanceId: record.advance?.toString?.() || "",
+    payrollMonth: record.payrollMonth,
+    deductedAmount: record.deductedAmount,
+    previousBalance: record.previousBalance,
+    remainingBalance: record.remainingBalance,
+    payrollReference: record.payrollReference,
+    kind: record.kind,
+    reason: record.reason || "",
+    transactionDate: record.transactionDate?.toISOString?.() ?? record.createdAt?.toISOString?.() ?? null,
+  };
+}
+
+async function currentMonthlySalary(employeeId: mongoose.Types.ObjectId) {
+  const salary = await SalaryRecord.findOne({
+    employee: employeeId,
+    effectiveDate: { $lte: new Date().toISOString().slice(0, 10) },
+  }).sort({ effectiveDate: -1 }).lean();
+  return salary?.monthlySalary ?? null;
+}
+
+payrollRoutes.get("/advances", async (_req, res) => {
+  const advances = await SalaryAdvance.find()
+    .populate("employee", "fullName employeeId")
+    .sort({ createdAt: -1 })
+    .lean();
+  const repayments = await SalaryAdvanceRepayment.find()
+    .sort({ transactionDate: -1 })
+    .limit(200)
+    .lean();
+  const totalAdvanceGiven = roundCurrency(advances.reduce((sum, item) => sum + item.totalAmount, 0));
+  const totalAdvanceRecovered = roundCurrency(advances.reduce((sum, item) => sum + (item.recoveredAmount || 0), 0));
+  const totalOutstanding = roundCurrency(
+    advances
+      .filter((item) => item.status === "Active")
+      .reduce((sum, item) => sum + item.remainingBalance, 0),
+  );
+  return ok(res, {
+    totalAdvanceGiven,
+    totalAdvanceRecovered,
+    totalOutstanding,
+    activeAdvances: advances.filter((item) => item.status === "Active").length,
+    completedAdvances: advances.filter((item) => item.status === "Completed").length,
+    cancelledAdvances: advances.filter((item) => item.status === "Cancelled").length,
+    items: advances.map((item) => advanceDto(item as Record<string, any>)),
+    repayments: repayments.map((item) => repaymentDto(item as Record<string, any>)),
+  });
+});
+
+payrollRoutes.get("/advances/:advanceId", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.advanceId)) {
+    return fail(res, 400, "Invalid advance ID", "VALIDATION_ERROR");
+  }
+  const advance = await SalaryAdvance.findById(req.params.advanceId)
+    .populate("employee", "fullName employeeId")
+    .lean();
+  if (!advance) return fail(res, 404, "Salary advance not found", "NOT_FOUND");
+  const repayments = await SalaryAdvanceRepayment.find({ advance: advance._id })
+    .sort({ transactionDate: -1 })
+    .lean();
+  return ok(res, {
+    advance: advanceDto(advance as Record<string, any>),
+    repayments: repayments.map((item) => repaymentDto(item as Record<string, any>)),
+  });
+});
+
+payrollRoutes.post("/advances", async (req, res) => {
+  const parsed = z.object({
+    employeeId: z.string().regex(/^[a-f\d]{24}$/i),
+    totalAmount: z.number().finite().positive().max(1_000_000_000),
+    monthlyDeduction: z.number().finite().positive().max(1_000_000_000),
+    advanceDate: z.string().regex(dateKeyPattern),
+    firstDeductionMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+    reason: z.string().trim().min(1).max(500),
+  }).strict().safeParse(req.body);
+  if (!parsed.success || !isValidDateKey(parsed.data.advanceDate)) {
+    return fail(res, 400, "Employee, advance amount, monthly deduction, dates, and reason are required", "VALIDATION_ERROR");
+  }
+  if (parsed.data.monthlyDeduction > parsed.data.totalAmount) {
+    return fail(res, 400, "Monthly deduction cannot exceed the total advance amount", "VALIDATION_ERROR");
+  }
+  const employee = await User.findOne({ _id: parsed.data.employeeId, ...employeeFilter })
+    .select("fullName employeeId");
+  if (!employee) return fail(res, 404, "Employee not found", "NOT_FOUND");
+  const monthlySalary = await currentMonthlySalary(employee._id);
+  if (monthlySalary == null) {
+    return fail(res, 409, "Set the employee monthly salary before creating a salary advance", "SALARY_NOT_CONFIGURED");
+  }
+  const totalAmount = roundCurrency(parsed.data.totalAmount);
+  const monthlyDeduction = roundCurrency(parsed.data.monthlyDeduction);
+  const advance = await SalaryAdvance.create({
+    employee: employee._id,
+    employeeCode: employee.employeeId || "",
+    employeeName: employee.fullName,
+    monthlySalary,
+    totalAmount,
+    monthlyDeduction,
+    remainingBalance: totalAmount,
+    recoveredAmount: 0,
+    advanceDate: parsed.data.advanceDate,
+    firstDeductionMonth: parsed.data.firstDeductionMonth,
+    reason: parsed.data.reason,
+    status: "Active",
+    createdBy: req.auth!.userId,
+    auditHistory: [{
+      action: "CREATED",
+      reason: parsed.data.reason,
+      by: req.auth!.userId,
+      at: new Date(),
+      newValue: { totalAmount, monthlyDeduction, remainingBalance: totalAmount, status: "Active" },
+    }],
+  });
+  await AuditLog.create({
+    user: req.auth!.userId,
+    role: req.auth!.role,
+    action: "SALARY_ADVANCE_CREATED",
+    targetRecord: advance._id.toString(),
+    newValue: {
+      employee: employee._id.toString(),
+      totalAmount,
+      monthlyDeduction,
+      firstDeductionMonth: advance.firstDeductionMonth,
+    },
+    reason: parsed.data.reason,
+    device: req.auth!.deviceId,
+  });
+  return ok(res, advanceDto(advance.toObject() as Record<string, any>), 201);
+});
+
+payrollRoutes.patch("/advances/:advanceId", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.advanceId)) {
+    return fail(res, 400, "Invalid advance ID", "VALIDATION_ERROR");
+  }
+  const parsed = z.object({
+    monthlyDeduction: z.number().finite().positive().max(1_000_000_000).optional(),
+    remainingBalance: z.number().finite().min(0).max(1_000_000_000).optional(),
+    reason: z.string().trim().min(1).max(500),
+  }).strict().safeParse(req.body);
+  if (!parsed.success || (parsed.data.monthlyDeduction == null && parsed.data.remainingBalance == null)) {
+    return fail(res, 400, "A reason and at least one advance change are required", "VALIDATION_ERROR");
+  }
+  const advance = await SalaryAdvance.findById(req.params.advanceId);
+  if (!advance) return fail(res, 404, "Salary advance not found", "NOT_FOUND");
+  if (advance.status !== "Active") {
+    return fail(res, 409, "Only an active salary advance can be adjusted", "CONFLICT");
+  }
+  const previous = {
+    monthlyDeduction: advance.monthlyDeduction,
+    remainingBalance: advance.remainingBalance,
+    recoveredAmount: advance.recoveredAmount,
+    status: advance.status,
+  };
+  if (parsed.data.monthlyDeduction != null) {
+    advance.monthlyDeduction = roundCurrency(parsed.data.monthlyDeduction);
+  }
+  if (parsed.data.remainingBalance != null) {
+    const remainingBalance = roundCurrency(parsed.data.remainingBalance);
+    if (remainingBalance > advance.totalAmount) {
+      return fail(res, 400, "Remaining balance cannot exceed the original advance amount", "VALIDATION_ERROR");
+    }
+    advance.remainingBalance = remainingBalance;
+    advance.recoveredAmount = roundCurrency(advance.totalAmount - remainingBalance);
+  }
+  if (advance.monthlyDeduction > advance.totalAmount) {
+    return fail(res, 400, "Monthly deduction cannot exceed the total advance amount", "VALIDATION_ERROR");
+  }
+  if (advance.remainingBalance <= 0) {
+    advance.remainingBalance = 0;
+    advance.status = "Completed";
+    advance.completedAt = new Date();
+  }
+  advance.auditHistory.push({
+    action: "ADJUSTED",
+    reason: parsed.data.reason,
+    by: req.auth!.userId,
+    at: new Date(),
+    previousValue: previous,
+    newValue: {
+      monthlyDeduction: advance.monthlyDeduction,
+      remainingBalance: advance.remainingBalance,
+      recoveredAmount: advance.recoveredAmount,
+      status: advance.status,
+    },
+  });
+  await advance.save();
+  await AuditLog.create({
+    user: req.auth!.userId,
+    role: req.auth!.role,
+    action: "SALARY_ADVANCE_ADJUSTED",
+    targetRecord: advance._id.toString(),
+    previousValue: previous,
+    newValue: {
+      monthlyDeduction: advance.monthlyDeduction,
+      remainingBalance: advance.remainingBalance,
+      status: advance.status,
+    },
+    reason: parsed.data.reason,
+    device: req.auth!.deviceId,
+  });
+  return ok(res, advanceDto(advance.toObject() as Record<string, any>));
+});
+
+payrollRoutes.post("/advances/:advanceId/cancel", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.advanceId)) {
+    return fail(res, 400, "Invalid advance ID", "VALIDATION_ERROR");
+  }
+  const parsed = z.object({ reason: z.string().trim().min(1).max(500) }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "A cancellation reason is required", "VALIDATION_ERROR");
+  const advance = await SalaryAdvance.findById(req.params.advanceId);
+  if (!advance) return fail(res, 404, "Salary advance not found", "NOT_FOUND");
+  if (advance.status !== "Active") {
+    return fail(res, 409, "Only an active salary advance can be cancelled", "CONFLICT");
+  }
+  const previous = { status: advance.status, remainingBalance: advance.remainingBalance };
+  advance.status = "Cancelled";
+  advance.cancelledAt = new Date();
+  advance.cancelReason = parsed.data.reason;
+  advance.auditHistory.push({
+    action: "CANCELLED",
+    reason: parsed.data.reason,
+    by: req.auth!.userId,
+    at: new Date(),
+    previousValue: previous,
+    newValue: { status: "Cancelled", remainingBalance: advance.remainingBalance },
+  });
+  await advance.save();
+  await AuditLog.create({
+    user: req.auth!.userId,
+    role: req.auth!.role,
+    action: "SALARY_ADVANCE_CANCELLED",
+    targetRecord: advance._id.toString(),
+    previousValue: previous,
+    newValue: { status: "Cancelled" },
+    reason: parsed.data.reason,
+    device: req.auth!.deviceId,
+  });
+  return ok(res, advanceDto(advance.toObject() as Record<string, any>));
+});
+
+payrollRoutes.post("/advances/:advanceId/repay", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.advanceId)) {
+    return fail(res, 400, "Invalid advance ID", "VALIDATION_ERROR");
+  }
+  const parsed = z.object({
+    amount: z.number().finite().positive().max(1_000_000_000),
+    reason: z.string().trim().min(1).max(500),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "A repayment amount and reason are required", "VALIDATION_ERROR");
+  const advance = await SalaryAdvance.findById(req.params.advanceId);
+  if (!advance) return fail(res, 404, "Salary advance not found", "NOT_FOUND");
+  if (advance.status !== "Active") {
+    return fail(res, 409, "Only an active salary advance can receive an early repayment", "CONFLICT");
+  }
+  const amount = roundCurrency(parsed.data.amount);
+  if (amount > advance.remainingBalance) {
+    return fail(res, 400, "Early repayment cannot exceed the outstanding advance balance", "VALIDATION_ERROR");
+  }
+  const previousBalance = advance.remainingBalance;
+  const remainingBalance = roundCurrency(previousBalance - amount);
+  const payrollMonth = new Date().toISOString().slice(0, 7);
+  await SalaryAdvanceRepayment.create({
+    employee: advance.employee,
+    employeeCode: advance.employeeCode,
+    advance: advance._id,
+    payrollMonth,
+    deductedAmount: amount,
+    previousBalance,
+    remainingBalance,
+    payrollReference: `EARLY-${advance._id.toString()}`,
+    kind: "EarlyRepayment",
+    reason: parsed.data.reason,
+    transactionDate: new Date(),
+    createdBy: req.auth!.userId,
+  });
+  const previous = {
+    remainingBalance: advance.remainingBalance,
+    recoveredAmount: advance.recoveredAmount,
+    status: advance.status,
+  };
+  advance.remainingBalance = remainingBalance;
+  advance.recoveredAmount = roundCurrency(Number(advance.recoveredAmount || 0) + amount);
+  if (remainingBalance <= 0) {
+    advance.remainingBalance = 0;
+    advance.status = "Completed";
+    advance.completedAt = new Date();
+  }
+  advance.auditHistory.push({
+    action: "EARLY_REPAYMENT",
+    reason: parsed.data.reason,
+    by: req.auth!.userId,
+    at: new Date(),
+    previousValue: previous,
+    newValue: {
+      deductedAmount: amount,
+      remainingBalance: advance.remainingBalance,
+      status: advance.status,
+    },
+  });
+  await advance.save();
+  await AuditLog.create({
+    user: req.auth!.userId,
+    role: req.auth!.role,
+    action: "SALARY_ADVANCE_EARLY_REPAYMENT",
+    targetRecord: advance._id.toString(),
+    previousValue: previous,
+    newValue: { deductedAmount: amount, remainingBalance: advance.remainingBalance, status: advance.status },
+    reason: parsed.data.reason,
+    device: req.auth!.deviceId,
+  });
+  return ok(res, advanceDto(advance.toObject() as Record<string, any>));
 });
 
 payrollRoutes.post("/:payrollId/approve", async (req, res) => {

@@ -56,6 +56,7 @@ class ExpenseClaim {
     required this.submittedAt,
     required this.receiptUrl,
     this.description,
+    this.otherDetail,
     this.decisionReason,
     this.advanceApplied = 0,
     this.advanceBalanceBefore = 0,
@@ -81,6 +82,7 @@ class ExpenseClaim {
   final DateTime submittedAt;
   final String receiptUrl;
   final String? description;
+  final String? otherDetail;
   final String? decisionReason;
   final double advanceApplied;
   final double advanceBalanceBefore;
@@ -133,6 +135,7 @@ class ExpenseClaim {
       submittedAt: submittedAt.toLocal(),
       receiptUrl: receipt['secureUrl'] as String,
       description: json['description'] as String?,
+      otherDetail: json['otherDetail'] as String?,
       decisionReason: json['decisionReason'] as String?,
       advanceApplied: (json['advanceApplied'] as num?)?.toDouble() ?? 0,
       advanceBalanceBefore:

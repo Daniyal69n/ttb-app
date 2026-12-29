@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/profile_avatar.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../auth/models/auth_session.dart';
 import '../../auth/services/api_auth_service.dart';
@@ -39,24 +40,16 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   String? _selectedEmployeeId;
   String _disposition = 'Returnable';
   String? _error;
+  String? _personError;
   int _selectedPage = 0;
+  int _issueFormVersion = 0;
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _personMenuOpen = false;
 
-  List<StoreEmployee> get _visiblePeople {
-    final matches = _employees
-        .where((person) => person.matches(_personSearchController.text))
-        .toList();
-    final selectedId = _selectedEmployeeId;
-    if (selectedId != null &&
-        !matches.any((person) => person.id == selectedId)) {
-      matches.insertAll(
-        0,
-        _employees.where((person) => person.id == selectedId),
-      );
-    }
-    return matches;
-  }
+  List<StoreEmployee> get _visiblePeople => _employees
+      .where((person) => person.matches(_personSearchController.text))
+      .toList();
 
   @override
   void initState() {
@@ -194,9 +187,22 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
       successMessage: 'Item issue recorded.',
     );
     if (mounted && _error == null) {
-      _quantityController.clear();
-      _purposeController.clear();
+      _resetIssueForm();
     }
+  }
+
+  void _resetIssueForm() {
+    _quantityController.clear();
+    _purposeController.clear();
+    _personSearchController.clear();
+    setState(() {
+      _selectedItemId = null;
+      _selectedEmployeeId = null;
+      _disposition = 'Returnable';
+      _personError = null;
+      _personMenuOpen = false;
+      _issueFormVersion++;
+    });
   }
 
   Future<void> _showReturnDialog(StoreItemIssue issue) async {
@@ -219,113 +225,120 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   @override
   Widget build(BuildContext context) => OpenSessionLocationKeeper(
     child: NotificationPopupHost(
-    child: Scaffold(
-    backgroundColor: AppColors.black,
-    appBar: AppBar(
-      title: Text(switch (_selectedPage) {
-        0 => 'Store Inventory',
-        1 => 'Issue Items',
-        2 => 'Item Returns',
-        _ => 'Record',
-      }),
-      backgroundColor: AppColors.darkSurface,
-      actions: [
-        NotificationBellButton(
-          onPressed: () => Navigator.of(context).pushNamed(
-            AppRoutes.notifications,
-            arguments: widget.session,
-          ),
-        ),
-        IconButton(
-          tooltip: 'My Leave',
-          onPressed: () => Navigator.of(
-            context,
-          ).pushNamed(AppRoutes.leaveManagement, arguments: widget.session),
-          icon: const Icon(Icons.beach_access_outlined),
-        ),
-        IconButton(
-          tooltip: 'Daily work reports',
-          onPressed: () => Navigator.of(
-            context,
-          ).pushNamed(AppRoutes.dailyWorkReports, arguments: widget.session),
-          icon: const Icon(Icons.assignment_outlined),
-        ),
-        IconButton(
-          tooltip: 'Refresh',
-          onPressed: _isLoading ? null : _load,
-          icon: const Icon(Icons.refresh_rounded),
-        ),
-        IconButton(
-          tooltip: 'Sign out',
-          onPressed: _signOut,
-          icon: const Icon(Icons.logout_rounded),
-        ),
-      ],
-    ),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: ExtraDutiesCard(
-            session: widget.session,
-            exclude: const {'store'},
-          ),
-        ),
-        if (_error != null) _ErrorBanner(message: _error!, onRetry: _load),
-        if (_isLoading && _items.isEmpty && _issues.isEmpty)
-          const Expanded(child: Center(child: CircularProgressIndicator()))
-        else
-          Expanded(
-            child: IndexedStack(
-              index: _selectedPage,
-              children: [
-                _inventoryPage(),
-                _issuePage(),
-                _returnsPage(),
-                _recordsPage(),
-              ],
+      child: Scaffold(
+        backgroundColor: AppColors.black,
+        appBar: AppBar(
+          leading: Padding(
+            padding: const EdgeInsets.all(8),
+            child: ProfileAvatar(
+              photoUrl: widget.session.user.profile.photoUrl,
+              radius: 16,
             ),
           ),
-      ],
-    ),
-    floatingActionButton: _selectedPage == 0
-        ? FloatingActionButton.extended(
-            onPressed: _isSaving ? null : _showCreateItemDialog,
-            icon: const Icon(Icons.add),
-            label: const Text('Add item'),
-          )
-        : null,
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _selectedPage,
-      onDestinationSelected: (index) {
-        setState(() => _selectedPage = index);
-      },
-      backgroundColor: AppColors.darkSurface,
-      indicatorColor: AppColors.primaryPurple.withValues(alpha: 0.22),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.inventory_2_outlined),
-          selectedIcon: Icon(Icons.inventory_2_rounded),
-          label: 'Inventory',
+          title: Text(switch (_selectedPage) {
+            0 => 'Store Inventory',
+            1 => 'Issue Items',
+            2 => 'Item Returns',
+            _ => 'Record',
+          }),
+          backgroundColor: AppColors.darkSurface,
+          actions: [
+            NotificationBellButton(
+              onPressed: () => Navigator.of(
+                context,
+              ).pushNamed(AppRoutes.notifications, arguments: widget.session),
+            ),
+            IconButton(
+              tooltip: 'My Leave',
+              onPressed: () => Navigator.of(
+                context,
+              ).pushNamed(AppRoutes.leaveManagement, arguments: widget.session),
+              icon: const Icon(Icons.beach_access_outlined),
+            ),
+            IconButton(
+              tooltip: 'Daily work reports',
+              onPressed: () => Navigator.of(context).pushNamed(
+                AppRoutes.dailyWorkReports,
+                arguments: widget.session,
+              ),
+              icon: const Icon(Icons.assignment_outlined),
+            ),
+            IconButton(
+              tooltip: 'Refresh',
+              onPressed: _isLoading ? null : _load,
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+            IconButton(
+              tooltip: 'Sign out',
+              onPressed: _signOut,
+              icon: const Icon(Icons.logout_rounded),
+            ),
+          ],
         ),
-        NavigationDestination(
-          icon: Icon(Icons.outbox_outlined),
-          selectedIcon: Icon(Icons.outbox_rounded),
-          label: 'Issue',
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: ExtraDutiesCard(
+                session: widget.session,
+                exclude: const {'store', 'officeInventory'},
+              ),
+            ),
+            if (_error != null) _ErrorBanner(message: _error!, onRetry: _load),
+            if (_isLoading && _items.isEmpty && _issues.isEmpty)
+              const Expanded(child: Center(child: CircularProgressIndicator()))
+            else
+              Expanded(
+                child: IndexedStack(
+                  index: _selectedPage,
+                  children: [
+                    _inventoryPage(),
+                    _issuePage(),
+                    _returnsPage(),
+                    _recordsPage(),
+                  ],
+                ),
+              ),
+          ],
         ),
-        NavigationDestination(
-          icon: Icon(Icons.assignment_return_outlined),
-          selectedIcon: Icon(Icons.assignment_return_rounded),
-          label: 'Returns',
+        floatingActionButton: _selectedPage == 0
+            ? FloatingActionButton.extended(
+                onPressed: _isSaving ? null : _showCreateItemDialog,
+                icon: const Icon(Icons.add),
+                label: const Text('Add item'),
+              )
+            : null,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _selectedPage,
+          onDestinationSelected: (index) {
+            setState(() => _selectedPage = index);
+          },
+          backgroundColor: AppColors.darkSurface,
+          indicatorColor: AppColors.primaryPurple.withValues(alpha: 0.22),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.inventory_2_outlined),
+              selectedIcon: Icon(Icons.inventory_2_rounded),
+              label: 'Inventory',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.outbox_outlined),
+              selectedIcon: Icon(Icons.outbox_rounded),
+              label: 'Issue',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.assignment_return_outlined),
+              selectedIcon: Icon(Icons.assignment_return_rounded),
+              label: 'Returns',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined),
+              selectedIcon: Icon(Icons.receipt_long_rounded),
+              label: 'Record',
+            ),
+          ],
         ),
-        NavigationDestination(
-          icon: Icon(Icons.receipt_long_outlined),
-          selectedIcon: Icon(Icons.receipt_long_rounded),
-          label: 'Record',
-        ),
-      ],
-    ),
-    ),
+      ),
     ),
   );
 
@@ -357,9 +370,11 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                   [
                     if (item.description.isNotEmpty) item.description,
                     'In use: ${item.inUseStock}  •  Damaged: ${item.damagedStock}  •  Lost: ${item.lostStock}',
+                    if (item.updatedAt != null)
+                      'Updated ${formatStoreDateTime(item.updatedAt)}',
                   ].join('\n'),
                 ),
-                isThreeLine: item.description.isNotEmpty,
+                isThreeLine: true,
                 onTap: _isSaving ? null : () => _showEditItemDialog(item),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -409,7 +424,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
         _PageIntro(
           title: 'Issue stock to a person',
           subtitle:
-              'Approved employees, admins, and the CEO are shown. Search by name.',
+              'Approved employees, admins, and the Director are shown. Search by name.',
         ),
         if (_items.isEmpty)
           const _EmptyState(
@@ -420,8 +435,10 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
           Form(
             key: _issueFormKey,
             child: Column(
+              key: ValueKey('issue-form-$_issueFormVersion'),
               children: [
                 DropdownButtonFormField<String>(
+                  key: ValueKey('issue-item-$_issueFormVersion'),
                   initialValue: _selectedItemId,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Item'),
@@ -447,39 +464,48 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                     child: Text('No approved people are available.'),
                   )
                 else ...[
-                  TextField(
+                  TextFormField(
                     key: const ValueKey('person-search'),
                     controller: _personSearchController,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Search name',
-                      prefixIcon: Icon(Icons.search),
+                      prefixIcon: const Icon(Icons.search),
+                      errorText: _personError,
+                      suffixIcon: _selectedEmployeeId == null
+                          ? null
+                          : const Icon(Icons.check_circle_outline),
                     ),
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (value) => setState(() {
+                      _selectedEmployeeId = null;
+                      _personError = null;
+                      _personMenuOpen = value.trim().isNotEmpty;
+                    }),
+                    validator: (_) => _selectedEmployeeId == null
+                        ? 'Select a name from the list.'
+                        : null,
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(
-                      '${_selectedEmployeeId ?? ''}-${_personSearchController.text}',
-                    ),
-                    initialValue: _selectedEmployeeId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Person'),
-                    items: _visiblePeople
-                        .map(
-                          (person) => DropdownMenuItem(
-                            value: person.id,
-                            child: Text(
-                              person.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) =>
-                        setState(() => _selectedEmployeeId = value),
-                    validator: (value) =>
-                        _selectedEmployeeId == null ? 'Select a person.' : null,
-                  ),
+                  if (_personMenuOpen) ...[
+                    const SizedBox(height: 8),
+                    if (_visiblePeople.isEmpty)
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('No matching name.'),
+                      )
+                    else
+                      ..._visiblePeople.take(8).map(
+                        (person) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(person.label),
+                          onTap: () => setState(() {
+                            _selectedEmployeeId = person.id;
+                            _personSearchController.text = person.name;
+                            _personMenuOpen = false;
+                            _personError = null;
+                          }),
+                        ),
+                      ),
+                  ],
                 ],
                 const SizedBox(height: 12),
                 TextFormField(
@@ -502,12 +528,24 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
+                  key: ValueKey('issue-type-$_issueFormVersion'),
                   initialValue: _disposition,
-                  decoration: const InputDecoration(labelText: 'Stock out type'),
+                  decoration: const InputDecoration(
+                    labelText: 'Stock out type',
+                  ),
                   items: const [
-                    DropdownMenuItem(value: 'Returnable', child: Text('Returnable')),
-                    DropdownMenuItem(value: 'Permanent', child: Text('Permanent')),
-                    DropdownMenuItem(value: 'Consumable', child: Text('Consumable')),
+                    DropdownMenuItem(
+                      value: 'Returnable',
+                      child: Text('Returnable'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'Permanent',
+                      child: Text('Permanent'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'Consumable',
+                      child: Text('Consumable'),
+                    ),
                   ],
                   onChanged: (value) {
                     if (value != null) setState(() => _disposition = value);
@@ -571,7 +609,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ),
-                        if (issue.disposition == 'Returnable')
+                        if (issue.canReturn)
                           IconButton(
                             tooltip: 'Record return',
                             onPressed: _isSaving
@@ -583,14 +621,18 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                     ),
                     Text(issue.employeeName),
                     Text(
-                      'Issued ${issue.quantity}  •  Returned ${issue.returnedCount}  •  '
-                      'Damaged ${issue.damagedCount}  •  Lost ${issue.lostCount}  •  '
-                      'In use ${issue.outstanding}',
+                      '${issue.disposition}  •  Issued ${issue.quantity}'
+                      '${issue.countSummary.isEmpty ? '' : '  •  ${issue.countSummary}'}',
                     ),
+                    if (issue.issuedAt != null)
+                      Text('Issued ${formatStoreDateTime(issue.issuedAt)}'),
+                    if (issue.updatedAt != null)
+                      Text('Updated ${formatStoreDateTime(issue.updatedAt)}'),
                     for (final row in issue.history)
                       Text(
                         '${row.title}: ${row.quantity}'
-                        '${row.notes.isEmpty ? '' : ' · ${row.notes}'}',
+                        '${row.notes.isEmpty ? '' : ' · ${row.notes}'}'
+                        '${row.at == null ? '' : ' · ${formatStoreDateTime(row.at)}'}',
                       ),
                   ],
                 ),
@@ -604,8 +646,10 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
   Widget _recordsPage() {
     final records = _records.where((issue) {
       return switch (_recordFilter) {
-        'Returnable' || 'Permanent' || 'Consumable' =>
-          issue.disposition == _recordFilter,
+        'Returnable' ||
+        'Permanent' ||
+        'Consumable' => issue.disposition == _recordFilter,
+        'Lost' => issue.lostCount > 0,
         'Return' => issue.history.isNotEmpty || issue.returnedQuantity > 0,
         _ => true,
       };
@@ -618,7 +662,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
         children: [
           const _PageIntro(
             title: 'All store records',
-            subtitle: 'Returnable, permanent, and consumable records.',
+            subtitle: 'Returnable, permanent, lost, and consumable records.',
           ),
           Wrap(
             spacing: 8,
@@ -628,6 +672,7 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
                 'All',
                 'Returnable',
                 'Permanent',
+                'Lost',
                 'Consumable',
               ])
                 ChoiceChip(
@@ -647,43 +692,48 @@ class _StoreKeeperScreenState extends State<StoreKeeperScreen> {
               message: 'No records match this filter.',
             )
           else
-            ...records.take(_visibleRecordCount).map(
-              (issue) => Card(
-                color: AppColors.darkSurface,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        issue.itemName,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+            ...records
+                .take(_visibleRecordCount)
+                .map(
+                  (issue) => Card(
+                    color: AppColors.darkSurface,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            issue.itemName,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(issue.employeeName),
+                          Text(
+                            '${issue.disposition}  •  Quantity ${issue.quantity}  •  ${issue.outcomeLabel}',
+                          ),
+                          if (issue.purpose.isNotEmpty) Text(issue.purpose),
+                          if (issue.issuedAt != null)
+                            Text('Issued ${formatStoreDateTime(issue.issuedAt)}'),
+                          if (issue.updatedAt != null)
+                            Text(
+                              'Updated ${formatStoreDateTime(issue.updatedAt)}',
+                            ),
+                          if (issue.countSummary.isNotEmpty)
+                            Text(issue.countSummary),
+                          for (final row in issue.history)
+                            Text(
+                              '${row.title}: ${row.quantity}'
+                              '${row.notes.isEmpty ? '' : ' · ${row.notes}'}'
+                              '${row.at == null ? '' : ' · ${formatStoreDateTime(row.at)}'}',
+                            ),
+                        ],
                       ),
-                      Text(issue.employeeName),
-                      Text(
-                        issue.disposition == 'Returnable'
-                            ? '${issue.disposition}  •  Quantity ${issue.quantity}  •  ${issue.status}'
-                            : '${issue.disposition}  •  Quantity ${issue.quantity}',
-                      ),
-                      if (issue.purpose.isNotEmpty) Text(issue.purpose),
-                      if (issue.disposition == 'Returnable')
-                        Text(
-                          'Returned ${issue.returnedCount}  •  Damaged ${issue.damagedCount}  •  '
-                          'Lost ${issue.lostCount}  •  In use ${issue.outstanding}',
-                        ),
-                      for (final row in issue.history)
-                        Text(
-                          '${row.title}: ${row.quantity}'
-                          '${row.notes.isEmpty ? '' : ' · ${row.notes}'}',
-                        ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
           if (records.length > _visibleRecordCount)
             TextButton(
-              onPressed: () => setState(() => _visibleRecordCount = records.length),
+              onPressed: () =>
+                  setState(() => _visibleRecordCount = records.length),
               child: const Text('Show more'),
             ),
         ],
@@ -1019,11 +1069,13 @@ class _ReturnItemDialogState extends State<_ReturnItemDialog> {
               initialValue: _condition,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Condition'),
-              items: const [
-                DropdownMenuItem(value: 'Returned', child: Text('Returned')),
-                DropdownMenuItem(value: 'Damaged', child: Text('Damaged')),
-                DropdownMenuItem(value: 'Lost', child: Text('Lost')),
-                DropdownMenuItem(value: 'InUse', child: Text('In use')),
+              items: [
+                const DropdownMenuItem(value: 'Returned', child: Text('Returned')),
+                const DropdownMenuItem(value: 'Damaged', child: Text('Damaged')),
+                const DropdownMenuItem(value: 'Lost', child: Text('Lost')),
+                const DropdownMenuItem(value: 'InUse', child: Text('In use')),
+                if (issue.disposition == 'Consumable')
+                  const DropdownMenuItem(value: 'Used', child: Text('Used')),
               ],
               onChanged: (value) {
                 if (value != null) setState(() => _condition = value);
@@ -1034,9 +1086,13 @@ class _ReturnItemDialogState extends State<_ReturnItemDialog> {
               _condition == 'InUse'
                   ? 'This quantity stays with the employee and can come back later. It is not lost.'
                   : _condition == 'Returned'
-                  ? 'This quantity comes back into usable stock.'
+                  ? issue.disposition == 'Consumable'
+                        ? 'Unused quantity comes back into usable stock.'
+                        : 'This quantity comes back into usable stock.'
                   : _condition == 'Damaged'
                   ? 'This quantity is recorded as damaged and leaves the employee.'
+                  : _condition == 'Used'
+                  ? 'This quantity was used and does not come back into stock.'
                   : 'This quantity is recorded as lost and cannot be returned.',
               style: Theme.of(context).textTheme.bodySmall,
             ),

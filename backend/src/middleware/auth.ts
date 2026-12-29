@@ -45,6 +45,7 @@ export function requireRoles(...roles: string[]) {
 
 export const dutyNames = [
   "store",
+  "officeInventory",
   "tentativeSheet",
   "leaveApproval",
   "employeeLeave",

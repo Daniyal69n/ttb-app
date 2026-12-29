@@ -64,7 +64,9 @@ class ExpenseSettlementPdf {
                     filled: [
                       _MoneyRow(
                         date: _date(claim.expenseDate),
-                        description: claim.description?.trim().isNotEmpty == true
+                        description: claim.otherDetail?.trim().isNotEmpty == true
+                            ? 'Other · ${claim.otherDetail!.trim()}'
+                            : claim.description?.trim().isNotEmpty == true
                             ? claim.description!.trim()
                             : claim.category,
                         amount: _money(claim.amount),

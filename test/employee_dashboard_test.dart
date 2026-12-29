@@ -224,6 +224,12 @@ class _FakeLeaveManagementService implements LeaveManagementService {
       throw UnimplementedError();
 
   @override
+  Future<LeaveApplication> updateApplication({
+    required String applicationId,
+    required LeaveApplicationDraft draft,
+  }) => throw UnimplementedError();
+
+  @override
   Future<LeaveApplication> cancelApplication({
     required String employeeId,
     required String applicationId,
@@ -250,6 +256,13 @@ class _FakeLeaveManagementService implements LeaveManagementService {
     required bool active,
     Iterable<DateTime> gazettedHolidays = const [],
     Iterable<DateTime>? companyHolidays,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<void> saveEmployeePolicy({
+    required String userId,
+    required Map<LeaveType, double> annualEntitlements,
+    bool useCompanyDefault = false,
   }) => throw UnimplementedError();
 }
 
@@ -289,6 +302,7 @@ AuthSession _testSession() => const AuthSession(
     email: 'employee@example.com',
     displayName: 'Ayesha Khan',
     role: UserRole.employee,
+    profile: EmployeeProfile(photoUrl: 'test-photo'),
   ),
 );
 
@@ -372,6 +386,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome, Ayesha Khan'), findsOneWidget);
+    await tester.tap(find.text('Current GPS Location'));
+    await tester.pumpAndSettle();
     expect(find.text('Location detected'), findsOneWidget);
     expect(find.text('Detected Location: Test Landmark'), findsOneWidget);
     expect(find.text('Area: DHA Phase II'), findsOneWidget);
@@ -381,6 +397,7 @@ void main() {
     expect(find.textContaining('73.047900'), findsOneWidget);
     expect(find.textContaining('Accuracy ±8.5 m'), findsOneWidget);
     expect(find.textContaining('10:30 AM PKT'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Location data attribution'));
     await tester.tap(find.byTooltip('Location data attribution'));
     await tester.pumpAndSettle();
     expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
@@ -388,14 +405,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Today’s Attendance'), findsNothing);
     expect(find.text('Quick Modules'), findsNothing);
+    await tester.ensureVisible(find.text('Annual Attendance'));
+    await tester.tap(find.text('Annual Attendance'));
+    await tester.pumpAndSettle();
     expect(
       find.textContaining('Attendance records are not available yet.'),
       findsOneWidget,
     );
+    await tester.ensureVisible(find.text('Expense Summary'));
+    await tester.tap(find.text('Expense Summary'));
+    await tester.pumpAndSettle();
     expect(
       find.textContaining('Expense records are not connected yet.'),
       findsOneWidget,
     );
+    await tester.ensureVisible(find.text('Daily Reports'));
+    await tester.tap(find.text('Daily Reports'));
+    await tester.pumpAndSettle();
     expect(
       find.textContaining('Daily report records are not connected yet.'),
       findsOneWidget,
@@ -641,10 +667,13 @@ void main() {
     );
 
     expect(find.text('Location Access'), findsNothing);
+    await tester.tap(find.text('Current GPS Location'));
+    await tester.pumpAndSettle();
     expect(find.text('Location detected'), findsOneWidget);
     expect(service.permissionRequests, 0);
     expect(service.locationReads, 1);
 
+    await tester.ensureVisible(find.byKey(const ValueKey('update-location')));
     await tester.tap(find.byKey(const ValueKey('update-location')));
     await tester.pumpAndSettle();
 
@@ -683,6 +712,8 @@ void main() {
       _FakePlaceLookupService(const PlaceLookupResult(cityName: 'Islamabad')),
     );
     await tester.tap(find.text('Allow Location'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Current GPS Location'));
     await tester.pumpAndSettle();
 
     expect(
@@ -786,8 +817,16 @@ void main() {
     expect(find.text('Today’s Attendance'), findsNothing);
     expect(find.text('Quick Modules'), findsNothing);
     expect(find.text('Annual Attendance'), findsOneWidget);
-    expect(find.text('80%'), findsNWidgets(2));
     expect(find.text('Expense Summary'), findsOneWidget);
+    expect(find.text('Daily Reports'), findsOneWidget);
+    expect(find.text('80%'), findsNothing);
+    await tester.tap(find.text('Annual Attendance'));
+    await tester.pumpAndSettle();
+    expect(find.text('80%'), findsNWidgets(2));
+    expect(find.text('Attendance history'), findsOneWidget);
+    expect(find.byType(DropdownButton<int>), findsOneWidget);
+    await tester.tap(find.text('Expense Summary'));
+    await tester.pumpAndSettle();
     expect(find.text('PKR 2500'), findsNWidgets(2));
     expect(find.text('PKR 15800'), findsOneWidget);
     expect(find.text('Approved'), findsWidgets);
@@ -795,13 +834,13 @@ void main() {
     expect(find.text('Rejected'), findsWidgets);
     expect(find.text('Transport'), findsWidgets);
     expect(find.text('Site travel'), findsOneWidget);
-    expect(find.text('Daily Reports'), findsOneWidget);
+    expect(find.byType(BarChart), findsWidgets);
+    expect(find.byType(PieChart), findsWidgets);
+    await tester.ensureVisible(find.text('Daily Reports'));
+    await tester.tap(find.text('Daily Reports'));
+    await tester.pumpAndSettle();
     expect(find.text('Submit Daily Report'), findsOneWidget);
     expect(find.text('Site inspection'), findsOneWidget);
-    expect(find.text('Attendance history'), findsOneWidget);
-    expect(find.byType(BarChart), findsNWidgets(3));
-    expect(find.byType(PieChart), findsNWidgets(3));
-    expect(find.byType(DropdownButton<int>), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

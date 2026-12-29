@@ -68,6 +68,7 @@ class LeavePolicy {
     Iterable<DateTime> gazettedHolidays = const [],
     Iterable<DateTime>? companyHolidays,
     this.annualEntitlements = const {},
+    this.employeeEntitlements = const [],
     this.isActive = true,
   }) : nonWorkingWeekdays =
            nonWorkingWeekdays?.toSet() ??
@@ -91,7 +92,39 @@ class LeavePolicy {
   final Set<DateTime> gazettedHolidays;
   final Set<DateTime> companyHolidays;
   final Map<LeaveType, double> annualEntitlements;
+  final List<EmployeeLeaveEntitlement> employeeEntitlements;
   final bool isActive;
+
+  EmployeeLeaveEntitlement? entitlementFor(String userId) {
+    for (final item in employeeEntitlements) {
+      if (item.userId == userId) return item;
+    }
+    return null;
+  }
+}
+
+class LeavePolicyEmployee {
+  const LeavePolicyEmployee({
+    required this.id,
+    required this.fullName,
+    required this.employeeId,
+    required this.role,
+  });
+
+  final String id;
+  final String fullName;
+  final String employeeId;
+  final String role;
+}
+
+class EmployeeLeaveEntitlement {
+  const EmployeeLeaveEntitlement({
+    required this.userId,
+    required this.annualEntitlements,
+  });
+
+  final String userId;
+  final Map<LeaveType, double> annualEntitlements;
 }
 
 class LeaveDayBreakdown {
@@ -223,6 +256,7 @@ class LeaveManagementOverview {
     this.approvalRequests = const [],
     this.canViewTeamLeaves = false,
     this.canApproveLeaves = false,
+    this.employees = const [],
   });
 
   final List<LeaveBalance> balances;
@@ -232,6 +266,7 @@ class LeaveManagementOverview {
   final List<LeaveApplication> approvalRequests;
   final bool canViewTeamLeaves;
   final bool canApproveLeaves;
+  final List<LeavePolicyEmployee> employees;
 
   LeaveBalance? balanceFor(LeaveType type) {
     for (final balance in balances) {

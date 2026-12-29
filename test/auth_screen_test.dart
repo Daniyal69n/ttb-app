@@ -14,6 +14,7 @@ AuthSession _session(UserRole role) => AuthSession(
     email: 'route-test@example.test',
     displayName: 'Route Test',
     role: role,
+    profile: const EmployeeProfile(photoUrl: 'test-photo'),
   ),
 );
 
@@ -116,7 +117,7 @@ void main() {
     await _openRoute(tester, AppRoutes.employeeDashboard, UserRole.employee);
 
     expect(find.text('GM Admin Dashboard'), findsNothing);
-    expect(find.text('CEO CONTROL CENTER'), findsNothing);
+    expect(find.text('DIRECTOR CONTROL CENTER'), findsNothing);
     expect(find.textContaining('ocation'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
@@ -147,8 +148,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await _openRoute(tester, AppRoutes.ceoDashboard, UserRole.ceoSuperAdmin);
-    expect(find.text('CEO'), findsWidgets);
-    expect(find.text('CEO CONTROL CENTER'), findsOneWidget);
+    expect(find.text('Director'), findsWidgets);
+    expect(find.text('DIRECTOR CONTROL CENTER'), findsOneWidget);
     expect(find.text('AUTHORITY LEVELS'), findsNothing);
     await tester.scrollUntilVisible(
       find.text('Salary & Payroll'),
@@ -177,7 +178,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('CEO CONTROL CENTER'), findsNothing);
+    expect(find.text('DIRECTOR CONTROL CENTER'), findsNothing);
     expect(find.text('Employee ID or Email Address'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

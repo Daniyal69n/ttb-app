@@ -176,6 +176,7 @@ class ExpenseSummary {
     required this.months,
     this.categories = const [],
     this.recentClaims = const [],
+    this.advanceInHand = 0,
   });
 
   final double monthToDateAmount;
@@ -187,6 +188,7 @@ class ExpenseSummary {
   final List<MonthlyExpenseSummary> months;
   final List<ExpenseCategorySummary> categories;
   final List<ExpenseClaimSummary> recentClaims;
+  final double advanceInHand;
 }
 
 class ExpenseCategorySummary {

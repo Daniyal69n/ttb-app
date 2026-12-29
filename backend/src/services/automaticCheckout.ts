@@ -12,18 +12,13 @@ function automaticCheckoutLocation(session: {
 }) {
   const last = session.lastKnownLocation;
   const hasPoint = typeof last?.latitude === "number" && typeof last?.longitude === "number";
-  if (!last || !hasPoint) return { address: "Automatic checkout at 6:01 PM" };
-  const capturedAt = last.capturedAt ? new Date(last.capturedAt).getTime() : 0;
-  const fresh = capturedAt > 0 && Date.now() - capturedAt <= 20 * 60 * 1000;
+  if (!last || !hasPoint) return {};
   const place = last.address?.trim() ?? "";
-  const note = fresh
-    ? "Automatic checkout at 6:01 PM"
-    : "Last known location · Automatic checkout at 6:01 PM";
   return {
     latitude: last.latitude,
     longitude: last.longitude,
     accuracy: last.accuracy,
-    address: place ? `${place} · ${note}` : note,
+    address: place || undefined,
   };
 }
 

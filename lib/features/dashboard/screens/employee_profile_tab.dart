@@ -283,7 +283,7 @@ class _EmployeeProfileTabState extends State<EmployeeProfileTab> {
               ],
               Text(
                 'Name, employee ID, email, department, position, and contact details '
-                'are saved to your account. Your access is managed by the CEO.',
+                'are saved to your account. Your access is managed by the Director.',
                 style: TextStyle(
                   color: AppColors.white.withValues(alpha: 0.5),
                   fontSize: 11,
@@ -399,6 +399,12 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
+    final existingPhoto = widget.initialProfile.photoUrl?.trim();
+    if (_photoBytes == null &&
+        (existingPhoto == null || existingPhoto.isEmpty)) {
+      setState(() => _error = 'A profile photo is required.');
+      return;
+    }
     final updated = _ProfileDraft(
       fullName: _nameController.text.trim(),
       email: _emailController.text.trim(),
@@ -471,183 +477,189 @@ class _ProfileEditorSheetState extends State<_ProfileEditorSheet> {
                     key: const ValueKey('profile-editor-list'),
                     padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
                     children: [
-                Center(
-                  child: Container(
-                    width: 38,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Edit Profile',
-                  style: TextStyle(
-                    color: AppColors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  'Update your employee details, contact information, and emergency contact.',
-                  style: TextStyle(
-                    color: AppColors.white.withValues(alpha: 0.58),
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Center(
-                  child: Column(
-                    children: [
-                      _ProfileAvatar(
-                        photoUrl: _photoBytes == null
-                            ? widget.initialProfile.photoUrl
-                            : null,
-                        photoBytes: _photoBytes,
-                        size: 84,
+                      Center(
+                        child: Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Edit Profile',
+                        style: TextStyle(
+                          color: AppColors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        'Update your employee details, contact information, and emergency contact.',
+                        style: TextStyle(
+                          color: AppColors.white.withValues(alpha: 0.58),
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Center(
+                        child: Column(
+                          children: [
+                            _ProfileAvatar(
+                              photoUrl: _photoBytes == null
+                                  ? widget.initialProfile.photoUrl
+                                  : null,
+                              photoBytes: _photoBytes,
+                              size: 84,
+                            ),
+                            const SizedBox(height: 8),
+                            TextButton.icon(
+                              onPressed: _isSaving ? null : _pickPhoto,
+                              icon: const Icon(Icons.photo_camera_outlined),
+                              label: const Text('Change picture'),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: _isSaving ? null : _pickPhoto,
-                        icon: const Icon(Icons.photo_camera_outlined),
-                        label: const Text('Change picture'),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-name-field'),
+                        controller: _nameController,
+                        label: 'Employee Name',
+                        icon: Icons.person_outline_rounded,
+                        textCapitalization: TextCapitalization.words,
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? 'Enter your name.'
+                            : null,
                       ),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-email-field'),
+                        controller: _emailController,
+                        label: 'Email Address',
+                        icon: Icons.email_outlined,
+                        keyboardType: TextInputType.emailAddress,
+                        validator: (value) =>
+                            value != null &&
+                                value.contains('@') &&
+                                value.contains('.')
+                            ? null
+                            : 'Enter a valid email address.',
+                      ),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-employee-id-field'),
+                        controller: _employeeIdController,
+                        label: 'Employee ID',
+                        icon: Icons.badge_outlined,
+                        validator: (value) {
+                          final id = value?.trim() ?? '';
+                          if (id.isEmpty) return null;
+                          return RegExp(r'^[A-Za-z0-9-]{2,40}$').hasMatch(id)
+                              ? null
+                              : 'Use 2–40 letters, numbers, or hyphens.';
+                        },
+                      ),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-department-field'),
+                        controller: _departmentController,
+                        label: 'Department',
+                        icon: Icons.apartment_outlined,
+                        textCapitalization: TextCapitalization.words,
+                      ),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-position-field'),
+                        controller: _jobTitleController,
+                        label: 'Position',
+                        icon: Icons.work_outline_rounded,
+                        textCapitalization: TextCapitalization.words,
+                      ),
+                      _ProfileTextField(
+                        controller: _supervisorController,
+                        label: 'Supervisor',
+                        icon: Icons.supervisor_account_outlined,
+                        textCapitalization: TextCapitalization.words,
+                      ),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-phone-field'),
+                        controller: _phoneController,
+                        label: 'Contact Number',
+                        icon: Icons.phone_outlined,
+                        keyboardType: TextInputType.phone,
+                        validator: (value) {
+                          final phone = value?.trim() ?? '';
+                          return RegExp(r'^(\+92|0)?3\d{9}$').hasMatch(phone)
+                              ? null
+                              : 'Enter a valid Pakistani mobile number.';
+                        },
+                      ),
+                      const SizedBox(height: 4),
+                      Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.calendar_month_outlined,
+                            color: AppColors.primaryPurple,
+                          ),
+                          title: const Text(
+                            'Date of Birth',
+                            style: TextStyle(
+                              color: AppColors.white,
+                              fontSize: 13,
+                            ),
+                          ),
+                          subtitle: Text(
+                            _formatDate(_dateOfBirth),
+                            style: TextStyle(
+                              color: AppColors.white.withValues(alpha: 0.58),
+                              fontSize: 12,
+                            ),
+                          ),
+                          trailing: const Icon(
+                            Icons.chevron_right_rounded,
+                            color: AppColors.white,
+                          ),
+                          onTap: _selectDateOfBirth,
+                        ),
+                      ),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-address-field'),
+                        controller: _addressController,
+                        label: 'Home Address',
+                        icon: Icons.location_on_outlined,
+                        textCapitalization: TextCapitalization.sentences,
+                        maxLines: 2,
+                      ),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-emergency-name-field'),
+                        controller: _emergencyNameController,
+                        label: 'Emergency Contact Name',
+                        icon: Icons.contact_emergency_outlined,
+                        textCapitalization: TextCapitalization.words,
+                      ),
+                      _ProfileTextField(
+                        key: const ValueKey('profile-emergency-phone-field'),
+                        controller: _emergencyPhoneController,
+                        label: 'Emergency Contact Number',
+                        icon: Icons.phone_in_talk_outlined,
+                        keyboardType: TextInputType.phone,
+                      ),
+                      const SizedBox(height: 12),
+                      if (_error != null) ...[
+                        Text(
+                          _error!,
+                          style: const TextStyle(
+                            color: Color(0xFFFF7777),
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                     ],
                   ),
-                ),
-                const SizedBox(height: 8),
-                _ProfileTextField(
-                  key: const ValueKey('profile-name-field'),
-                  controller: _nameController,
-                  label: 'Employee Name',
-                  icon: Icons.person_outline_rounded,
-                  textCapitalization: TextCapitalization.words,
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter your name.'
-                      : null,
-                ),
-                _ProfileTextField(
-                  key: const ValueKey('profile-email-field'),
-                  controller: _emailController,
-                  label: 'Email Address',
-                  icon: Icons.email_outlined,
-                  keyboardType: TextInputType.emailAddress,
-                  validator: (value) =>
-                      value != null && value.contains('@') && value.contains('.')
-                      ? null
-                      : 'Enter a valid email address.',
-                ),
-                _ProfileTextField(
-                  key: const ValueKey('profile-employee-id-field'),
-                  controller: _employeeIdController,
-                  label: 'Employee ID',
-                  icon: Icons.badge_outlined,
-                  validator: (value) {
-                    final id = value?.trim() ?? '';
-                    if (id.isEmpty) return null;
-                    return RegExp(r'^[A-Za-z0-9-]{2,40}$').hasMatch(id)
-                        ? null
-                        : 'Use 2–40 letters, numbers, or hyphens.';
-                  },
-                ),
-                _ProfileTextField(
-                  key: const ValueKey('profile-department-field'),
-                  controller: _departmentController,
-                  label: 'Department',
-                  icon: Icons.apartment_outlined,
-                  textCapitalization: TextCapitalization.words,
-                ),
-                _ProfileTextField(
-                  key: const ValueKey('profile-position-field'),
-                  controller: _jobTitleController,
-                  label: 'Position',
-                  icon: Icons.work_outline_rounded,
-                  textCapitalization: TextCapitalization.words,
-                ),
-                _ProfileTextField(
-                  controller: _supervisorController,
-                  label: 'Supervisor',
-                  icon: Icons.supervisor_account_outlined,
-                  textCapitalization: TextCapitalization.words,
-                ),
-                _ProfileTextField(
-                  key: const ValueKey('profile-phone-field'),
-                  controller: _phoneController,
-                  label: 'Contact Number',
-                  icon: Icons.phone_outlined,
-                  keyboardType: TextInputType.phone,
-                  validator: (value) {
-                    final phone = value?.trim() ?? '';
-                    return RegExp(r'^(\+92|0)?3\d{9}$').hasMatch(phone)
-                        ? null
-                        : 'Enter a valid Pakistani mobile number.';
-                  },
-                ),
-                const SizedBox(height: 4),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(
-                      Icons.calendar_month_outlined,
-                      color: AppColors.primaryPurple,
-                    ),
-                    title: const Text(
-                      'Date of Birth',
-                      style: TextStyle(color: AppColors.white, fontSize: 13),
-                    ),
-                    subtitle: Text(
-                      _formatDate(_dateOfBirth),
-                      style: TextStyle(
-                        color: AppColors.white.withValues(alpha: 0.58),
-                        fontSize: 12,
-                      ),
-                    ),
-                    trailing: const Icon(
-                      Icons.chevron_right_rounded,
-                      color: AppColors.white,
-                    ),
-                    onTap: _selectDateOfBirth,
-                  ),
-                ),
-                _ProfileTextField(
-                  key: const ValueKey('profile-address-field'),
-                  controller: _addressController,
-                  label: 'Home Address',
-                  icon: Icons.location_on_outlined,
-                  textCapitalization: TextCapitalization.sentences,
-                  maxLines: 2,
-                ),
-                _ProfileTextField(
-                  key: const ValueKey('profile-emergency-name-field'),
-                  controller: _emergencyNameController,
-                  label: 'Emergency Contact Name',
-                  icon: Icons.contact_emergency_outlined,
-                  textCapitalization: TextCapitalization.words,
-                ),
-                _ProfileTextField(
-                  key: const ValueKey('profile-emergency-phone-field'),
-                  controller: _emergencyPhoneController,
-                  label: 'Emergency Contact Number',
-                  icon: Icons.phone_in_talk_outlined,
-                  keyboardType: TextInputType.phone,
-                ),
-                const SizedBox(height: 12),
-                if (_error != null) ...[
-                  Text(
-                    _error!,
-                    style: const TextStyle(
-                      color: Color(0xFFFF7777),
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                  ],
-                ),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -852,7 +864,9 @@ class _ProfileAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final ImageProvider<Object>? image = photoBytes != null
         ? MemoryImage(photoBytes!)
-        : (photoUrl != null && photoUrl!.isNotEmpty
+        : (photoUrl != null &&
+                  (photoUrl!.startsWith('http://') ||
+                      photoUrl!.startsWith('https://'))
               ? NetworkImage(photoUrl!)
               : null);
     return Container(

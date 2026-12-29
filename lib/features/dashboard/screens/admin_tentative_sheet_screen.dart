@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/widgets/profile_avatar.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/dispose_after_frame.dart';
 import '../../../core/routes/app_routes.dart';
@@ -26,144 +27,154 @@ class AdminDashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => OpenSessionLocationKeeper(
     child: NotificationPopupHost(
-    child: Scaffold(
-    backgroundColor: AppColors.black,
-    appBar: AppBar(
-      title: const Text('Admin Dashboard'),
-      backgroundColor: AppColors.darkSurface,
-      actions: [
-        NotificationBellButton(
-          onPressed: () => Navigator.of(
-            context,
-          ).pushNamed(AppRoutes.notifications, arguments: session),
-        ),
-        IconButton(
-          tooltip: 'My attendance',
-          onPressed: () => Navigator.of(
-            context,
-          ).pushNamed(AppRoutes.staffAttendance, arguments: session),
-          icon: const Icon(Icons.fingerprint_rounded),
-        ),
-        IconButton(
-          tooltip: 'Sign out',
-          onPressed: () => Navigator.of(
-            context,
-          ).pushNamedAndRemoveUntil('/login', (_) => false),
-          icon: const Icon(Icons.logout_rounded),
-        ),
-      ],
-    ),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          Text(
-            'Welcome, ${session.user.displayName ?? 'Administrator'}',
-            style: const TextStyle(
-              color: AppColors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
+      child: Scaffold(
+        backgroundColor: AppColors.black,
+        appBar: AppBar(
+          title: const Text('Admin Dashboard'),
+          backgroundColor: AppColors.darkSurface,
+          actions: [
+            NotificationBellButton(
+              onPressed: () => Navigator.of(
+                context,
+              ).pushNamed(AppRoutes.notifications, arguments: session),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Manage and publish company movement sheets.',
-            style: TextStyle(color: AppColors.white.withValues(alpha: 0.62)),
-          ),
-          const SizedBox(height: 20),
-          ExtraDutiesCard(session: session),
-          Card(
-            color: AppColors.darkSurface,
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0x33923FC1),
-                child: Icon(
-                  Icons.fingerprint_rounded,
-                  color: AppColors.primaryPurple,
-                ),
-              ),
-              title: const Text('My Attendance'),
-              subtitle: const Text(
-                'GPS check-in/out, monthly calendar, and history',
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.of(
+            IconButton(
+              tooltip: 'My attendance',
+              onPressed: () => Navigator.of(
                 context,
               ).pushNamed(AppRoutes.staffAttendance, arguments: session),
+              icon: const Icon(Icons.fingerprint_rounded),
             ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            color: AppColors.darkSurface,
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0x33923FC1),
-                child: Icon(
-                  Icons.beach_access_outlined,
-                  color: AppColors.primaryPurple,
-                ),
-              ),
-              title: const Text('My Leave'),
-              subtitle: const Text('Apply for leave and review decisions'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.of(
+            IconButton(
+              tooltip: 'Sign out',
+              onPressed: () => Navigator.of(
                 context,
-              ).pushNamed(AppRoutes.leaveManagement, arguments: session),
+              ).pushNamedAndRemoveUntil('/login', (_) => false),
+              icon: const Icon(Icons.logout_rounded),
             ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            color: AppColors.darkSurface,
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0x33923FC1),
-                child: Icon(
-                  Icons.table_view_rounded,
-                  color: AppColors.primaryPurple,
+          ],
+        ),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(18),
+            children: [
+              Row(
+                children: [
+                  ProfileAvatar(photoUrl: session.user.profile.photoUrl),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      'Welcome, ${session.user.displayName ?? 'Administrator'}',
+                      style: const TextStyle(
+                        color: AppColors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Manage and publish company movement sheets.',
+                style: TextStyle(
+                  color: AppColors.white.withValues(alpha: 0.62),
                 ),
               ),
-              title: const Text('Tentative Sheet Management'),
-              subtitle: const Text(
-                'Create, preview, and manage movement sheets',
+              const SizedBox(height: 20),
+              ExtraDutiesCard(session: session),
+              Card(
+                color: AppColors.darkSurface,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0x33923FC1),
+                    child: Icon(
+                      Icons.fingerprint_rounded,
+                      color: AppColors.primaryPurple,
+                    ),
+                  ),
+                  title: const Text('My Attendance'),
+                  subtitle: const Text(
+                    'GPS check-in/out, monthly calendar, and history',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(
+                    context,
+                  ).pushNamed(AppRoutes.staffAttendance, arguments: session),
+                ),
               ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => TentativeSheetManagementScreen(
-                    session: session,
-                    service: sheetService,
+              const SizedBox(height: 12),
+              Card(
+                color: AppColors.darkSurface,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0x33923FC1),
+                    child: Icon(
+                      Icons.beach_access_outlined,
+                      color: AppColors.primaryPurple,
+                    ),
+                  ),
+                  title: const Text('My Leave'),
+                  subtitle: const Text('Apply for leave and review decisions'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(
+                    context,
+                  ).pushNamed(AppRoutes.leaveManagement, arguments: session),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                color: AppColors.darkSurface,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0x33923FC1),
+                    child: Icon(
+                      Icons.table_view_rounded,
+                      color: AppColors.primaryPurple,
+                    ),
+                  ),
+                  title: const Text('Tentative Sheet Management'),
+                  subtitle: const Text(
+                    'Create, preview, and manage movement sheets',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TentativeSheetManagementScreen(
+                        session: session,
+                        service: sheetService,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            color: AppColors.darkSurface,
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0x33923FC1),
-                child: Icon(
-                  Icons.assignment_outlined,
-                  color: AppColors.primaryPurple,
+              const SizedBox(height: 12),
+              Card(
+                color: AppColors.darkSurface,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0x33923FC1),
+                    child: Icon(
+                      Icons.assignment_outlined,
+                      color: AppColors.primaryPurple,
+                    ),
+                  ),
+                  title: const Text('Daily Work Reports'),
+                  subtitle: const Text('Submit and track your field work'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(
+                    context,
+                  ).pushNamed(AppRoutes.dailyWorkReports, arguments: session),
                 ),
               ),
-              title: const Text('Daily Work Reports'),
-              subtitle: const Text('Submit and track your field work'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.of(
-                context,
-              ).pushNamed(AppRoutes.dailyWorkReports, arguments: session),
-            ),
+              if (sheetService is UnconfiguredTentativeSheetService) ...[
+                const SizedBox(height: 12),
+                const _BackendNotice(),
+              ],
+            ],
           ),
-          if (sheetService is UnconfiguredTentativeSheetService) ...[
-            const SizedBox(height: 12),
-            const _BackendNotice(),
-          ],
-        ],
+        ),
       ),
-    ),
-    ),
     ),
   );
 }

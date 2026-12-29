@@ -347,7 +347,9 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                '${claim.expenseType} · ${claim.category}',
+                                claim.otherDetail?.trim().isNotEmpty == true
+                                    ? '${claim.expenseType} · ${claim.category} · ${claim.otherDetail}'
+                                    : '${claim.expenseType} · ${claim.category}',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -403,6 +405,8 @@ class _ExpenseManagementScreenState extends State<ExpenseManagementScreen> {
                             'Current advance balance PKR '
                             '${claim.employeeAdvanceBalance!.toStringAsFixed(2)}',
                           ),
+                        if (claim.otherDetail?.trim().isNotEmpty == true)
+                          Text('Other items: ${claim.otherDetail}'),
                         if (claim.description?.isNotEmpty == true)
                           Text(claim.description!),
                         if (claim.decisionReason?.isNotEmpty == true)

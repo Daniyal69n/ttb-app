@@ -350,8 +350,8 @@ class _HierarchyNote extends StatelessWidget {
     ),
     child: Text(
       isCeo
-          ? 'The CEO sees eligible pending requests and decision history, including GM leave. First decision is final in this preview.'
-          : 'The GM can decide employee, tentative sheet, and store keeper leave. GM leave is visible to the CEO only.',
+          ? 'The Director sees eligible pending requests and decision history, including GM leave. First decision is final in this preview.'
+          : 'The GM can decide employee, tentative sheet, and store keeper leave. GM leave is visible to the Director only.',
       style: const TextStyle(color: AppColors.white, fontSize: 11),
     ),
   );

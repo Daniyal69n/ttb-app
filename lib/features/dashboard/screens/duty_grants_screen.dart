@@ -184,7 +184,7 @@ class _DutyGrantsScreenState extends State<DutyGrantsScreen> {
 
 String _roleName(String role) => switch (role) {
   'GM Admin' => 'GM',
-  'CEO Super Admin' => 'CEO',
+  'CEO Super Admin' => 'Director',
   _ => role,
 };
 

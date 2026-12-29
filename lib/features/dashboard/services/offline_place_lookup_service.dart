@@ -237,10 +237,10 @@ class OfflinePlaceLookupService implements PlaceLookupService {
 
       final places = <OfflinePlace>[];
       for (final item in decoded) {
-        if (item is! Map<String, dynamic>) {
+        if (item is! Map) {
           throw const FormatException('Invalid offline place record.');
         }
-        places.add(OfflinePlace.fromJson(item));
+        places.add(OfflinePlace.fromJson(Map<String, dynamic>.from(item)));
       }
       if (places.isEmpty) {
         throw const FormatException('Offline place list is empty.');

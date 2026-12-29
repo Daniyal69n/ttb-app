@@ -7,6 +7,7 @@ class ExtraDuty {
 
 const extraDutyOptions = [
   ExtraDuty('store', 'Store Management'),
+  ExtraDuty('officeInventory', 'Office Inventory'),
   ExtraDuty('tentativeSheet', 'Tentative sheet'),
   ExtraDuty('dailyReports', 'Daily Work Reports'),
   ExtraDuty('expenseControl', 'Expense Claims'),

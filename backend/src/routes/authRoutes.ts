@@ -119,7 +119,7 @@ authRoutes.post("/bootstrap/ceo", bootstrapLimiter, async (req, res) => {
   }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, parsed.error.issues[0].message, "VALIDATION_ERROR");
   if (!process.env.CEO_BOOTSTRAP_KEY || parsed.data.setupKey !== process.env.CEO_BOOTSTRAP_KEY) return fail(res, 403, "Invalid setup key", "FORBIDDEN");
-  if (await User.exists({ role: "CEO Super Admin" })) return fail(res, 409, "CEO account already exists", "CONFLICT");
+  if (await User.exists({ role: "CEO Super Admin" })) return fail(res, 409, "Director account already exists", "CONFLICT");
   const passwordHash = await hashPassword(parsed.data.password);
   const { setupKey, ...fields } = parsed.data;
   const user = await User.create({
@@ -224,7 +224,7 @@ authRoutes.post("/webauthn/register/options", webAuthnLimiter, async (req, res) 
     return fail(
       res,
       409,
-      "Five CEO devices are already active. Remove an existing device before adding another.",
+      "Five Director devices are already active. Remove an existing device before adding another.",
       "DEVICE_LIMIT_REACHED",
     );
   }
@@ -350,7 +350,7 @@ authRoutes.post("/webauthn/register/verify", webAuthnLimiter, async (req, res) =
       }).session(session);
       if (currentUser.role === "CEO Super Admin" && !canAddCEODevice(activeCount)) {
         throw new WebAuthnFlowError(
-          "Five CEO devices are already active. Remove an existing device before adding another.",
+          "Five Director devices are already active. Remove an existing device before adding another.",
           409,
           "DEVICE_LIMIT_REACHED",
         );
@@ -734,7 +734,7 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
       return fail(
         res,
         409,
-        "Five CEO devices are already active. Remove an existing device before adding another.",
+        "Five Director devices are already active. Remove an existing device before adding another.",
         "DEVICE_LIMIT_REACHED",
       );
     }
@@ -982,6 +982,7 @@ authRoutes.patch("/users/:id/authorities", requireAuth, requireRoles("CEO Super 
   });
   const dutyLabels: Record<string, string> = {
     store: "Store Management",
+    officeInventory: "Office Inventory",
     tentativeSheet: "Tentative sheet",
     leaveApproval: "Leave approval",
     employeeLeave: "Employee Leave Approvals",
@@ -1008,8 +1009,8 @@ authRoutes.patch("/users/:id/authorities", requireAuth, requireRoles("CEO Super 
     type: "DUTY_AUTHORITY_UPDATED",
     title: "Extra duties updated",
     message: authorities.length
-      ? `The CEO gave you extra duties: ${authorities.map((duty) => dutyLabels[duty] || duty).join(", ")}.`
-      : "The CEO removed your extra duties.",
+      ? `The Director gave you extra duties: ${authorities.map((duty) => dutyLabels[duty] || duty).join(", ")}.`
+      : "The Director removed your extra duties.",
   });
   return ok(res, { id: target._id, authorities });
 });
@@ -1070,7 +1071,7 @@ authRoutes.patch("/users/:id", requireAuth, requireRoles("CEO Super Admin"), asy
   const { reason, password, ...changes } = parsed.data;
   if (!Object.keys(changes).length && !password) return fail(res, 400, "Provide at least one account change", "VALIDATION_ERROR");
   if (target.role === "CEO Super Admin" && (changes.role || changes.status)) {
-    return fail(res, 403, "The primary CEO role and status cannot be changed here", "FORBIDDEN");
+    return fail(res, 403, "The primary Director role and status cannot be changed here", "FORBIDDEN");
   }
   if (target._id.equals(req.auth!.userId) && (changes.role || changes.status)) {
     return fail(res, 403, "You cannot change your own role or status", "FORBIDDEN");
@@ -1132,7 +1133,7 @@ authRoutes.patch("/users/:id", requireAuth, requireRoles("CEO Super Admin"), asy
     recipient: updated._id,
     type: "ACCOUNT_UPDATED",
     title: "Account details updated",
-    message: "Your account was updated by the CEO. Your sessions have ended; sign in again.",
+    message: "Your account was updated by the Director. Your sessions have ended; sign in again.",
   });
   return ok(res, {
     id: updated._id,
@@ -1246,6 +1247,11 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
   if (parsed.data.photo) {
     photoRecord = await storeProfilePhoto(parsed.data.photo);
     if (!photoRecord) return fail(res, 503, "Profile photo storage is not configured", "SERVICE_UNAVAILABLE");
+  } else {
+    const current = await User.findById(req.auth!.userId).select("profile.photo.secureUrl");
+    if (!current?.profile?.photo?.secureUrl) {
+      return fail(res, 400, "A profile photo is required", "VALIDATION_ERROR");
+    }
   }
   try {
     const updated = await User.findByIdAndUpdate(
@@ -1297,8 +1303,8 @@ authRoutes.post("/approvals/accounts/:id", requireAuth, allowRoleOrDuty(["CEO Su
   const user = await User.findById(approval.user);
   if (!user) return fail(res, 404, "User not found", "NOT_FOUND");
   if (user._id.equals(req.auth!.userId)) return fail(res, 403, "You cannot decide your own account request", "FORBIDDEN");
-  if (user.role === "GM Admin" && req.auth!.role !== "CEO Super Admin") return fail(res, 403, "Only CEO can approve GM Admin accounts", "FORBIDDEN");
-  if (parsed.data.decision === "Approved" && user.role === "CEO Super Admin") return fail(res, 403, "CEO account setup is not a public approval process", "FORBIDDEN");
+  if (user.role === "GM Admin" && req.auth!.role !== "CEO Super Admin") return fail(res, 403, "Only the Director can approve GM Admin accounts", "FORBIDDEN");
+  if (parsed.data.decision === "Approved" && user.role === "CEO Super Admin") return fail(res, 403, "Director account setup is not a public approval process", "FORBIDDEN");
   const decidedAt = new Date();
   const finalized = await AccountApproval.findOneAndUpdate(
     { _id: approval._id, status: "Pending" },

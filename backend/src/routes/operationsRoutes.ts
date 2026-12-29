@@ -39,6 +39,24 @@ class DevicePolicyError extends Error {
   }
 }
 
+const entitlementsForUser = (policy: any | null, userId: unknown) => {
+  const override = (policy?.employeeEntitlements || []).find(
+    (item: { user?: unknown }) => String(item.user) === String(userId),
+  );
+  if (override) {
+    return {
+      CL: Number(override.CL),
+      SL: Number(override.SL),
+      EOL: Number(override.EOL),
+    };
+  }
+  return {
+    CL: Number(policy?.annualEntitlements?.CL || 0),
+    SL: Number(policy?.annualEntitlements?.SL || 0),
+    EOL: Number(policy?.annualEntitlements?.EOL || 0),
+  };
+};
+
 const leavePolicyForClient = (policy: any | null, includeDraft = false) => ({
   active: policy?.active === true,
   annualEntitlements: policy && (policy.active || includeDraft)
@@ -52,6 +70,14 @@ const leavePolicyForClient = (policy: any | null, includeDraft = false) => ({
   holidays: policy && (policy.active || includeDraft) ? policy.holidays || [] : [],
   gazettedHolidays: policy && (policy.active || includeDraft) ? policy.gazettedHolidays || [] : [],
   companyHolidays: policy && (policy.active || includeDraft) ? policy.companyHolidays || policy.holidays || [] : [],
+  employeeEntitlements: includeDraft
+    ? (policy?.employeeEntitlements || []).map((item: any) => ({
+        userId: item.user?.toString?.() || String(item.user || ""),
+        CL: Number(item.CL),
+        SL: Number(item.SL),
+        EOL: Number(item.EOL),
+      }))
+    : [],
 });
 
 operationsRoutes.get("/devices/pending", requireAuth, allowRoleOrDuty(["CEO Super Admin"], "deviceBinding"), async (req, res) => {
@@ -120,7 +146,7 @@ operationsRoutes.post("/devices/:deviceId/revoke", requireAuth, requireRoles("CE
         recipient: req.auth!.userId,
         type: "DEVICE_REVOKED",
         title: "Device removed",
-        message: `The ${device.deviceModel} device was removed from your CEO account.`,
+        message: `The ${device.deviceModel} device was removed from your Director account.`,
       }], { session });
     });
   } catch (error) {
@@ -167,7 +193,7 @@ operationsRoutes.post("/devices/:requestId/decision", requireAuth, allowRoleOrDu
         targetDeviceId: String(device._id),
       })) {
         throw new DevicePolicyError(
-          "Only an active CEO device may decide its own different pending device request.",
+          "Only an active Director device may decide its own different pending device request.",
           403,
           "FORBIDDEN",
         );
@@ -186,7 +212,7 @@ operationsRoutes.post("/devices/:requestId/decision", requireAuth, allowRoleOrDu
           }).session(session);
           if (!canAddCEODevice(activeCount)) {
             throw new DevicePolicyError(
-              "Five CEO devices are already active. Remove an existing device before approving another.",
+              "Five Director devices are already active. Remove an existing device before approving another.",
               409,
               "DEVICE_LIMIT_REACHED",
             );
@@ -334,9 +360,7 @@ operationsRoutes.post("/attendance/check-out", requireAuth, async (req, res) => 
     latitude: parsed.data.latitude,
     longitude: parsed.data.longitude,
     accuracy: parsed.data.accuracy,
-    address: parsed.data.automatic
-      ? [place, "Automatic checkout at 6:01 PM"].filter(Boolean).join(" · ")
-      : parsed.data.address,
+    address: place || parsed.data.address,
   };
   session.workingMinutes = workingMinutes;
   await session.save();
@@ -450,7 +474,7 @@ operationsRoutes.get("/dashboard/employee", requireAuth, async (req, res) => {
   const start = `${parsed.data.year}-01-01`;
   const end = `${parsed.data.year}-12-31`;
   const dateRange = { $gte: start, $lte: end };
-  const [attendanceDays, approvedLeaves, expenses, reports, policy] = await Promise.all([
+  const [attendanceDays, approvedLeaves, expenses, reports, policy, account] = await Promise.all([
     AttendanceDay.find({ user: req.auth!.userId, date: dateRange })
       .sort({ date: 1 })
       .populate("sessions")
@@ -470,6 +494,7 @@ operationsRoutes.get("/dashboard/employee", requireAuth, async (req, res) => {
       .sort({ submittedAt: -1 })
       .lean(),
     LeavePolicy.findOne({ key: "company" }).select("holidays").lean(),
+    User.findById(req.auth!.userId).select("advanceBalance").lean(),
   ]);
   return ok(res, {
     year: parsed.data.year,
@@ -479,6 +504,7 @@ operationsRoutes.get("/dashboard/employee", requireAuth, async (req, res) => {
     expenses,
     reports,
     holidays: policy?.holidays ?? [],
+    advanceBalance: Number(account?.advanceBalance || 0),
   });
 });
 
@@ -612,10 +638,16 @@ operationsRoutes.get("/leave/overview", requireAuth, async (req, res) => {
   ]);
   const activePolicy = policyRecord?.active === true;
   const visiblePolicy = leavePolicyForClient(policyRecord, isCeo);
+  const employeeEntitlements = entitlementsForUser(policyRecord, req.auth!.userId);
+  if (activePolicy || isCeo) {
+    visiblePolicy.annualEntitlements = isCeo
+      ? visiblePolicy.annualEntitlements
+      : employeeEntitlements;
+  }
   const categories = ["CL", "SL", "EOL"] as const;
   const balances = activePolicy
     ? await Promise.all(categories.map(async (category) => {
-        const entitlementDays = Number(policyRecord.annualEntitlements[category]);
+        const entitlementDays = Number(employeeEntitlements[category]);
         const approved = await LeaveApplication.find({
           user: req.auth!.userId,
           category,
@@ -666,6 +698,12 @@ operationsRoutes.get("/leave/overview", requireAuth, async (req, res) => {
       requestedDays: leaveDaysForYear(application, year),
     };
   };
+  const employees = isCeo
+    ? await User.find({ status: "Approved" })
+        .select("fullName employeeId role")
+        .sort({ fullName: 1 })
+        .lean()
+    : [];
   return ok(res, {
     policy: visiblePolicy,
     balances,
@@ -674,6 +712,12 @@ operationsRoutes.get("/leave/overview", requireAuth, async (req, res) => {
     approvalRequests: approvalRequests.map(withRequestedDays),
     canViewTeamLeaves: canManage,
     canApproveLeaves: canManage,
+    employees: employees.map((person) => ({
+      id: person._id.toString(),
+      fullName: person.fullName,
+      employeeId: person.employeeId || "",
+      role: person.role,
+    })),
   });
 });
 
@@ -729,6 +773,61 @@ operationsRoutes.patch("/leave/policy", requireAuth, requireRoles("CEO Super Adm
   return ok(res, leavePolicyForClient(policy, true));
 });
 
+operationsRoutes.patch("/leave/policy/employee", requireAuth, requireRoles("CEO Super Admin"), async (req, res) => {
+  const parsed = z.object({
+    userId: z.string().min(1),
+    useCompanyDefault: z.boolean().optional(),
+    annualEntitlements: z.object({
+      CL: z.number().finite().nonnegative(),
+      SL: z.number().finite().nonnegative(),
+      EOL: z.number().finite().nonnegative(),
+    }).strict().optional(),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "Select an employee and enter CL, SL, and EOL days", "VALIDATION_ERROR");
+  if (!mongoose.isValidObjectId(parsed.data.userId)) return fail(res, 400, "Invalid employee ID", "VALIDATION_ERROR");
+  const employee = await User.findById(parsed.data.userId).select("fullName employeeId role status");
+  if (!employee || employee.status !== "Approved") return fail(res, 404, "Employee account was not found", "NOT_FOUND");
+  const policy = await LeavePolicy.findOne({ key: "company" });
+  if (!policy) return fail(res, 409, "Save the company leave policy first", "LEAVE_POLICY_NOT_CONFIGURED");
+  const previous = (policy.employeeEntitlements || []).map((item: any) => ({
+    user: item.user?.toString?.() || String(item.user),
+    CL: item.CL,
+    SL: item.SL,
+    EOL: item.EOL,
+  }));
+  policy.employeeEntitlements = (policy.employeeEntitlements || []).filter(
+    (item: any) => String(item.user) !== parsed.data.userId,
+  );
+  if (parsed.data.useCompanyDefault !== true) {
+    if (!parsed.data.annualEntitlements) {
+      return fail(res, 400, "Enter CL, SL, and EOL days for this employee", "VALIDATION_ERROR");
+    }
+    policy.employeeEntitlements.push({
+      user: employee._id,
+      CL: parsed.data.annualEntitlements.CL,
+      SL: parsed.data.annualEntitlements.SL,
+      EOL: parsed.data.annualEntitlements.EOL,
+    });
+  }
+  policy.updatedBy = req.auth!.userId;
+  await policy.save();
+  await AuditLog.create({
+    user: req.auth!.userId,
+    role: req.auth!.role,
+    action: "LEAVE_EMPLOYEE_POLICY_UPDATED",
+    targetRecord: employee._id.toString(),
+    previousValue: previous,
+    newValue: (policy.employeeEntitlements || []).map((item: any) => ({
+      user: item.user?.toString?.() || String(item.user),
+      CL: item.CL,
+      SL: item.SL,
+      EOL: item.EOL,
+    })),
+    device: req.auth!.deviceId,
+  });
+  return ok(res, leavePolicyForClient(policy, true));
+});
+
 function leaveCoveredDates(application: {
   fromDate?: string;
   toDate?: string;
@@ -751,13 +850,15 @@ function leaveCoveredDates(application: {
   return dates;
 }
 
-operationsRoutes.post("/leave", requireAuth, requireRoles(
+const leaveApplicantRoles = [
   "Employee",
   "Manager",
   "Tentative Sheet Admin",
   "Store Keeper",
   "GM Admin",
-), async (req, res) => {
+] as const;
+
+async function writeLeaveApplication(req: any, res: any, existingId?: string) {
   const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
   const parsed = z.object({
     category: z.enum(["CL", "SL", "EOL", "STL"]),
@@ -776,6 +877,10 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
       contentType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
       dataBase64: z.string().min(16).max(12_000_000),
     }).optional(),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
+    accuracy: z.number().nonnegative().optional(),
+    address: z.string().trim().max(300).optional(),
   }).strict().safeParse(req.body);
   if (!parsed.success) return fail(res, 400, parsed.error.issues[0].message, "VALIDATION_ERROR");
   const data = parsed.data;
@@ -841,7 +946,7 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
     if (data.dayBreakdown.some((day) => day.part === null)) {
       return fail(res, 400, "Every calendar date must include a leave part", "VALIDATION_ERROR");
     }
-    if (!policyRecord?.active) return fail(res, 409, "Leave policy not configured. Contact the CEO Super Admin.", "LEAVE_POLICY_NOT_CONFIGURED");
+    if (!policyRecord?.active) return fail(res, 409, "Leave policy not configured. Contact the Director.", "LEAVE_POLICY_NOT_CONFIGURED");
     const requestedByYear = new Map<number, number>();
     for (const day of data.dayBreakdown) {
       if (!day.part) continue;
@@ -854,10 +959,11 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
         user: req.auth!.userId,
         category: data.category,
         status: { $in: ["Pending", "Approved"] },
+        ...(existingId ? { _id: { $ne: existingId } } : {}),
         ...range,
       }).lean();
       const usedDays = leaveDaysForApplications(reserved, year);
-      const entitlement = Number(policyRecord.annualEntitlements[data.category]);
+      const entitlement = Number(entitlementsForUser(policyRecord, req.auth!.userId)[data.category as "CL" | "SL" | "EOL"]);
       if (requestedDays > Math.max(0, entitlement - usedDays)) {
         return fail(res, 409, `Requested days exceed the available ${data.category} balance for ${year}`, "LEAVE_BALANCE_EXCEEDED");
       }
@@ -867,6 +973,7 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
   const pendingLeave = await LeaveApplication.exists({
     user: req.auth!.userId,
     status: "Pending",
+    ...(existingId ? { _id: { $ne: existingId } } : {}),
   });
   if (pendingLeave) {
     return fail(res, 409, "You already have a leave waiting for approval. You can apply again after it is approved or rejected.", "LEAVE_ALREADY_PENDING");
@@ -900,32 +1007,78 @@ operationsRoutes.post("/leave", requireAuth, requireRoles(
     });
     doctorNote = { publicId: uploaded.public_id, secureUrl: uploaded.secure_url, originalName: data.doctorAttachment.fileName };
   }
-  const { doctorAttachment: _doctorAttachment, executiveExtension: _executiveExtension, ...leaveFields } = data;
-  const leave = await LeaveApplication.create({
-    user: req.auth!.userId,
+  const {
+    doctorAttachment: _doctorAttachment,
+    executiveExtension: _executiveExtension,
+    latitude,
+    longitude,
+    accuracy,
+    address,
+    ...leaveFields
+  } = data;
+  const leavePayload = {
     ...leaveFields,
+    ...(latitude != null && longitude != null
+      ? { submissionLocation: { latitude, longitude, accuracy, address } }
+      : {}),
     executiveApprovalRequired: data.category === "CL" && leaveSpan > 4 || data.category === "SL" && leaveSpan > 4,
-    doctorNote,
+    ...(doctorNote ? { doctorNote } : {}),
     durationMinutes: data.category === "STL"
       ? (Number(data.toTime!.slice(0, 2)) * 60 + Number(data.toTime!.slice(3))) -
         (Number(data.fromTime!.slice(0, 2)) * 60 + Number(data.fromTime!.slice(3)))
       : undefined,
     status: "Pending",
-  });
+  };
+  const leave = existingId
+    ? await LeaveApplication.findOneAndUpdate(
+        { _id: existingId, user: req.auth!.userId, status: "Pending" },
+        { $set: leavePayload },
+        { new: true, runValidators: true },
+      )
+    : await LeaveApplication.create({
+        user: req.auth!.userId,
+        ...leavePayload,
+        doctorNote,
+      });
+  if (!leave) return fail(res, 409, "Only your pending leave application can be edited", "CONFLICT");
   const applicant = await User.findById(req.auth!.userId).select("fullName employeeId role");
   const approvers = applicant?.role === "GM Admin"
     ? await User.find({ role: "CEO Super Admin", status: "Approved", _id: { $ne: req.auth!.userId } }).select("_id")
     : await approversForDuties(["leaveApproval", "employeeLeave", "staffLeave"], req.auth!.userId);
   await Notification.create([
-    { recipient: req.auth!.userId, type: "LEAVE_SUBMITTED", title: "Leave submitted", message: `${data.category} leave is awaiting approval.` },
+    {
+      recipient: req.auth!.userId,
+      type: existingId ? "LEAVE_UPDATED" : "LEAVE_SUBMITTED",
+      title: existingId ? "Leave dates updated" : "Leave submitted",
+      message: existingId
+        ? `${data.category} leave dates were updated and are awaiting approval.`
+        : `${data.category} leave is awaiting approval.`,
+    },
     ...approvers.map((approver) => ({
       recipient: approver._id,
       type: "LEAVE_APPROVAL_NEEDED",
-      title: "Leave approval needed",
-      message: `${applicant?.fullName || applicant?.employeeId || "An employee"} submitted ${data.category} leave for approval.`,
+      title: existingId ? "Leave dates changed" : "Leave approval needed",
+      message: existingId
+        ? `${applicant?.fullName || applicant?.employeeId || "An employee"} changed ${data.category} leave dates.`
+        : `${applicant?.fullName || applicant?.employeeId || "An employee"} submitted ${data.category} leave for approval.`,
     })),
   ]);
-  return ok(res, { ...leave.toObject(), requestedDays }, 201);
+  return ok(res, { ...leave.toObject(), requestedDays }, existingId ? 200 : 201);
+}
+
+operationsRoutes.post("/leave", requireAuth, requireRoles(...leaveApplicantRoles), (req, res) =>
+  writeLeaveApplication(req, res),
+);
+
+operationsRoutes.patch("/leave/:id", requireAuth, requireRoles(...leaveApplicantRoles), async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid leave application ID", "VALIDATION_ERROR");
+  const existing = await LeaveApplication.findOne({
+    _id: req.params.id,
+    user: req.auth!.userId,
+    status: "Pending",
+  }).select("_id");
+  if (!existing) return fail(res, 409, "Only your pending leave application can be edited", "CONFLICT");
+  return writeLeaveApplication(req, res, String(req.params.id));
 });
 
 operationsRoutes.get("/leave", requireAuth, async (req, res) => {
@@ -990,7 +1143,7 @@ operationsRoutes.post("/leave/:id/decision", requireAuth, allowRoleOrDuty(["CEO 
   if (!leave || leave.status !== "Pending") return fail(res, 409, "Leave request already finalized", "CONFLICT");
   const user = leave.user as unknown as { _id: mongoose.Types.ObjectId; role: string };
   if (user._id.equals(req.auth!.userId)) return fail(res, 403, "You cannot decide your own leave request", "FORBIDDEN");
-  if (user.role === "GM Admin" && req.auth!.role !== "CEO Super Admin") return fail(res, 403, "GM Admin leave requires CEO approval", "FORBIDDEN");
+  if (user.role === "GM Admin" && req.auth!.role !== "CEO Super Admin") return fail(res, 403, "GM Admin leave requires Director approval", "FORBIDDEN");
   if (req.auth!.role !== "CEO Super Admin" && !req.auth!.authorities.includes("leaveApproval")) {
     const staffLeave = ["Tentative Sheet Admin", "Store Keeper"].includes(user.role);
     if (staffLeave && !req.auth!.authorities.includes("staffLeave")) {
@@ -1003,7 +1156,7 @@ operationsRoutes.post("/leave/:id/decision", requireAuth, allowRoleOrDuty(["CEO 
   if (parsed.data.decision === "Approved" && leave.category !== "STL") {
     const policy = await LeavePolicy.findOne({ key: "company" }).lean();
     if (!policy?.active) {
-      return fail(res, 409, "Leave policy not configured. Contact the CEO Super Admin.", "LEAVE_POLICY_NOT_CONFIGURED");
+      return fail(res, 409, "Leave policy not configured. Contact the Director.", "LEAVE_POLICY_NOT_CONFIGURED");
     }
     const firstYear = Number(leave.fromDate.slice(0, 4));
     const lastYear = Number((leave.toDate || leave.fromDate).slice(0, 4));
@@ -1021,7 +1174,7 @@ operationsRoutes.post("/leave/:id/decision", requireAuth, allowRoleOrDuty(["CEO 
         ...range,
       }).lean();
       const usedDays = leaveDaysForApplications(approved, year);
-      const entitlement = Number(policy.annualEntitlements[leave.category]);
+      const entitlement = Number(entitlementsForUser(policy, user._id)[leave.category as "CL" | "SL" | "EOL"]);
       if (requestedDays > Math.max(0, entitlement - usedDays)) {
         return fail(res, 409, `Requested days exceed the available ${leave.category} balance for ${year}`, "LEAVE_BALANCE_EXCEEDED");
       }
@@ -1193,6 +1346,7 @@ async function inUseStockByItem() {
     status: { $in: ["Issued", "Partially Returned"] },
     $or: [
       { disposition: "Returnable" },
+      { disposition: "Consumable" },
       { disposition: { $exists: false } },
       { disposition: null },
     ],
@@ -1211,10 +1365,11 @@ function returnTitle(condition: string) {
   if (condition === "Damaged") return "Damaged";
   if (condition === "Lost") return "Lost";
   if (condition === "InUse") return "In use";
+  if (condition === "Used") return "Used";
   return "Returned";
 }
 
-operationsRoutes.get("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], "store"), async (_req, res) => {
+operationsRoutes.get("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], ["store", "officeInventory"]), async (_req, res) => {
   const [items, inUse] = await Promise.all([
     InventoryItem.find().sort({ name: 1 }).lean(),
     inUseStockByItem(),
@@ -1227,10 +1382,11 @@ operationsRoutes.get("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admi
     damagedStock: item.damagedStock ?? 0,
     lostStock: item.lostStock ?? 0,
     inUseStock: inUse.get(item._id.toString()) || 0,
+    updatedAt: item.updatedAt,
   })));
 });
 
-operationsRoutes.post("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], "store"), async (req, res) => {
+operationsRoutes.post("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], ["store", "officeInventory"]), async (req, res) => {
   const parsed = z.object({ name: z.string().trim().min(1), description: z.string().optional(), openingStock: z.number().int().nonnegative().optional() }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid inventory item", "VALIDATION_ERROR");
   const item = await InventoryItem.create({ name: parsed.data.name, description: parsed.data.description, usableStock: parsed.data.openingStock || 0 });
@@ -1238,7 +1394,7 @@ operationsRoutes.post("/inventory", requireAuth, allowRoleOrDuty(["CEO Super Adm
   return ok(res, item, 201);
 });
 
-operationsRoutes.patch("/inventory/:id", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], "store"), async (req, res) => {
+operationsRoutes.patch("/inventory/:id", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], ["store", "officeInventory"]), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid inventory item ID", "VALIDATION_ERROR");
   const parsed = z.object({
     name: z.string().trim().min(1).max(120),
@@ -1277,7 +1433,7 @@ operationsRoutes.patch("/inventory/:id", requireAuth, allowRoleOrDuty(["CEO Supe
   });
 });
 
-operationsRoutes.post("/inventory/:id/transaction", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], "store"), async (req, res) => {
+operationsRoutes.post("/inventory/:id/transaction", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], ["store", "officeInventory"]), async (req, res) => {
   const parsed = z.object({ type: z.enum(["Stock In", "Stock Out", "Issue", "Damage", "Lost"]), quantity: z.number().int().positive(), employeeId: z.string().optional(), notes: z.string().optional() }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid stock transaction", "VALIDATION_ERROR");
   const item = await InventoryItem.findById(req.params.id);
@@ -1296,7 +1452,7 @@ operationsRoutes.post("/inventory/:id/transaction", requireAuth, allowRoleOrDuty
 
 function storeRoleLabel(role: string | undefined) {
   if (role === "GM Admin") return "GM";
-  if (role === "CEO Super Admin") return "CEO";
+  if (role === "CEO Super Admin") return "Director";
   return role || "Employee";
 }
 
@@ -1324,10 +1480,11 @@ async function issueRecords(filter: Record<string, unknown>) {
     const item = issue.item && typeof issue.item === "object" ? issue.item : null;
     const employee = issue.employee && typeof issue.employee === "object" ? issue.employee : null;
     const history = returnsByIssue.get(issue._id.toString()) || [];
-    const counts = { returned: 0, damaged: 0, lost: 0 };
+    const counts = { returned: 0, damaged: 0, lost: 0, used: 0 };
     for (const row of history) {
       if (row.condition === "Damaged") counts.damaged += row.quantity || 0;
       else if (row.condition === "Lost") counts.lost += row.quantity || 0;
+      else if (row.condition === "Used") counts.used += row.quantity || 0;
       else if (row.condition !== "InUse") counts.returned += row.quantity || 0;
     }
     const quantity = issue.quantity ?? 0;
@@ -1340,7 +1497,8 @@ async function issueRecords(filter: Record<string, unknown>) {
       returnedCount: counts.returned,
       damagedCount: counts.damaged,
       lostCount: counts.lost,
-      inUseCount: disposition === "Returnable" ? Math.max(0, quantity - returnedQuantity) : 0,
+      usedCount: counts.used,
+      inUseCount: disposition === "Permanent" ? 0 : Math.max(0, quantity - returnedQuantity),
       status: issue.status || "Issued",
       disposition,
       purpose: issue.purpose || "",
@@ -1361,11 +1519,12 @@ async function issueRecords(filter: Record<string, unknown>) {
         notes: row.notes || "",
         at: row.createdAt,
       })),
+      updatedAt: issue.updatedAt,
     };
   });
 }
 
-operationsRoutes.get("/inventory/employees", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], "store"), async (_req, res) => {
+operationsRoutes.get("/inventory/employees", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], ["store", "officeInventory"]), async (_req, res) => {
   const people = await User.find({ status: "Approved" })
     .select("fullName employeeId role")
     .sort({ fullName: 1 })
@@ -1379,9 +1538,12 @@ operationsRoutes.get("/inventory/employees", requireAuth, allowRoleOrDuty(["CEO 
   })));
 });
 
-operationsRoutes.get("/inventory/issues", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], "store"), async (req, res) => {
+operationsRoutes.get("/inventory/issues", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], ["store", "officeInventory"]), async (req, res) => {
   const filter = req.query.open === "true"
-    ? { disposition: "Returnable", status: { $in: ["Issued", "Partially Returned"] } }
+    ? {
+        disposition: { $in: ["Returnable", "Consumable"] },
+        $expr: { $gt: ["$quantity", { $ifNull: ["$returnedQuantity", 0] }] },
+      }
     : {};
   return ok(res, await issueRecords(filter));
 });
@@ -1390,7 +1552,7 @@ operationsRoutes.get("/inventory/my-issues", requireAuth, async (req, res) => {
   return ok(res, await issueRecords({ employee: req.auth!.userId }));
 });
 
-operationsRoutes.post("/inventory/:id/issues", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], "store"), async (req, res) => {
+operationsRoutes.post("/inventory/:id/issues", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], ["store", "officeInventory"]), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return fail(res, 400, "Invalid inventory item ID", "VALIDATION_ERROR");
   const parsed = z.object({
     employeeId: z.string().min(1),
@@ -1430,7 +1592,7 @@ operationsRoutes.post("/inventory/:id/issues", requireAuth, allowRoleOrDuty(["CE
         expectedReturnDate: parsed.data.expectedReturnDate ? new Date(parsed.data.expectedReturnDate) : undefined,
         purpose: parsed.data.purpose,
         disposition: parsed.data.disposition,
-        status: parsed.data.disposition === "Returnable" ? "Issued" : "Returned",
+        status: "Issued",
       }], { session });
       issueId = issue._id;
       await StockTransaction.create([{
@@ -1463,19 +1625,22 @@ operationsRoutes.post("/inventory/:id/issues", requireAuth, allowRoleOrDuty(["CE
   return ok(res, issue, 201);
 });
 
-operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], "store"), async (req, res) => {
+operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, allowRoleOrDuty(["CEO Super Admin", "Store Keeper"], ["store", "officeInventory"]), async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.issueId)) return fail(res, 400, "Invalid issue ID", "VALIDATION_ERROR");
   const issued = await ItemIssue.findById(req.params.issueId).select("disposition");
-  if (issued && issued.disposition && issued.disposition !== "Returnable") {
-    return fail(res, 409, "Only returnable items can come back into stock", "CONFLICT");
+  if (issued?.disposition === "Permanent") {
+    return fail(res, 409, "Permanent items cannot be returned", "CONFLICT");
   }
   const parsed = z.object({
     quantity: z.number().int().positive(),
-    condition: z.enum(["Good", "Returned", "Damaged", "Lost", "InUse"]),
+    condition: z.enum(["Good", "Returned", "Damaged", "Lost", "InUse", "Used"]),
     notes: z.string().trim().max(500).optional(),
   }).safeParse(req.body);
   if (!parsed.success) return fail(res, 400, "Invalid item return", "VALIDATION_ERROR");
   const condition = parsed.data.condition === "Good" ? "Returned" : parsed.data.condition;
+  if (condition === "Used" && issued?.disposition !== "Consumable") {
+    return fail(res, 409, "Used can be recorded only for consumable items", "CONFLICT");
+  }
 
   const session = await mongoose.startSession();
   let returnId: mongoose.Types.ObjectId | undefined;
@@ -1520,7 +1685,7 @@ operationsRoutes.post("/inventory/issues/:issueId/returns", requireAuth, allowRo
       await StockTransaction.create([{
         item: item._id,
         quantity: parsed.data.quantity,
-        type: staysInUse ? "In Use" : condition === "Damaged" ? "Damage" : condition === "Lost" ? "Lost" : "Return",
+        type: staysInUse ? "In Use" : condition === "Damaged" ? "Damage" : condition === "Lost" ? "Lost" : condition === "Used" ? "Used" : "Return",
         employee: issue.employee,
         recordedBy: req.auth!.userId,
         recordedByRole: req.auth!.role,
@@ -1600,6 +1765,7 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
     amount: z.coerce.number().positive().max(1000000000),
     expenseType: z.enum(["OPEX", "OEX", "CAPEX", "OTHER"]),
     category: z.string().trim().min(1).max(80),
+    otherDetail: z.string().trim().max(200).optional(),
     description: z.string().trim().max(2000).optional(),
     expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     advanceAmount: z.coerce.number().min(0).max(1000000000).optional(),
@@ -1608,6 +1774,9 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
   const parsedDate = new Date(`${parsed.data.expenseDate}T00:00:00Z`);
   if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== parsed.data.expenseDate) {
     return fail(res, 400, "Expense date is invalid", "VALIDATION_ERROR");
+  }
+  if (parsed.data.category === "Other" && !parsed.data.otherDetail) {
+    return fail(res, 400, "Enter what the other expense is", "VALIDATION_ERROR");
   }
   if (!req.file) return fail(res, 400, "Receipt is required", "VALIDATION_ERROR");
   if (!["image/jpeg", "image/png", "image/webp"].includes(req.file.mimetype)) return fail(res, 400, "Only JPEG, PNG or WebP receipts are allowed", "INVALID_FILE");
@@ -1628,6 +1797,7 @@ operationsRoutes.post("/expenses", requireAuth, upload.single("receipt"), async 
   const expense = await Expense.create({
     employee: req.auth!.userId, amount: parsed.data.amount, expenseType: parsed.data.expenseType,
     category: parsed.data.category,
+    otherDetail: parsed.data.category === "Other" ? parsed.data.otherDetail : undefined,
     description: parsed.data.description, expenseDate: parsed.data.expenseDate, approvalStatus: "Pending",
     advanceApplied,
     advanceBalanceBefore,
@@ -1814,7 +1984,7 @@ operationsRoutes.get("/exports/attendance-people", requireAuth, allowRoleOrDuty(
     id: person._id,
     fullName: person.fullName,
     employeeId: person.employeeId || "",
-    role: person.role,
+    role: person.role === "CEO Super Admin" ? "Director" : person.role,
   })));
 });
 
@@ -1847,8 +2017,38 @@ operationsRoutes.get("/exports/attendance-sheet", requireAuth, allowRoleOrDuty([
   return res.send(file);
 });
 
+function karachiDateTime(value: unknown) {
+  if (!value) return "";
+  const date = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+}
+
+function locationText(location: { address?: string; latitude?: number; longitude?: number } | null | undefined) {
+  if (!location) return "";
+  if (location.address) return location.address;
+  if (location.latitude != null && location.longitude != null) {
+    return `${location.latitude}, ${location.longitude}`;
+  }
+  return "";
+}
+
+function populatedName(value: unknown) {
+  if (!value || typeof value !== "object") return "";
+  const record = value as { fullName?: string; employeeId?: string };
+  return record.fullName || "";
+}
+
 operationsRoutes.get("/exports/records", requireAuth, allowRoleOrDuty(["CEO Super Admin"], "downloadRecords"), async (req, res) => {
-  const allowed = new Set(["all", "accounts", "attendance", "leave", "expenses", "inventory"]);
+  const allowed = new Set(["all", "accounts", "attendance", "leave", "expenses", "dailyReports", "inventory"]);
   const kind = typeof req.query.kind === "string" && allowed.has(req.query.kind)
     ? req.query.kind
     : "all";
@@ -1860,16 +2060,17 @@ operationsRoutes.get("/exports/records", requireAuth, allowRoleOrDuty(["CEO Supe
   }
   const dated = { $gte: from, $lte: to };
   const want = (name: string) => kind === "all" || kind === name;
-  const [users, attendance, leaves, expenses, inventory] = await Promise.all([
+  const [users, attendance, leaves, expenses, reports, inventory] = await Promise.all([
     want("accounts")
-      ? User.find({ role: { $ne: "CEO Super Admin" } }).select("employeeId fullName email phone role status").sort({ employeeId: 1 }).lean()
+      ? User.find({ role: { $ne: "CEO Super Admin" } }).select("employeeId fullName email phone cnic role status profile advanceBalance").sort({ employeeId: 1 }).lean()
       : Promise.resolve([]),
     want("attendance")
       ? AttendanceDay.find({ date: dated })
-          .select("date status totalWorkingMinutes")
+          .select("date status totalWorkingMinutes sessions user")
           .sort({ date: -1 })
           .limit(10000)
           .populate("user", "fullName employeeId")
+          .populate("sessions")
           .lean()
       : Promise.resolve([]),
     want("leave")
@@ -1881,22 +2082,31 @@ operationsRoutes.get("/exports/records", requireAuth, allowRoleOrDuty(["CEO Supe
             { toDate: { $exists: false } },
           ],
         })
-          .select("category fromDate toDate status")
+          .select("category fromDate toDate status createdAt submissionLocation approver decidedAt reasonForDecision reason")
           .sort({ createdAt: -1 })
           .limit(10000)
           .populate("user", "fullName employeeId")
+          .populate("approver", "fullName")
           .lean()
       : Promise.resolve([]),
     want("expenses")
       ? Expense.find({ expenseDate: dated })
-          .select("expenseType category amount expenseDate approvalStatus advanceApplied advanceBalanceBefore advanceBalanceAfter")
+          .select("expenseType category amount expenseDate approvalStatus advanceApplied advanceBalanceBefore advanceBalanceAfter description createdAt decidedAt paidAt")
           .sort({ createdAt: -1 })
           .limit(10000)
           .populate("employee", "fullName employeeId")
           .lean()
       : Promise.resolve([]),
+    want("dailyReports")
+      ? DailyWorkReport.find({ reportDate: dated })
+          .sort({ reportDate: -1, submittedAt: -1 })
+          .limit(10000)
+          .populate("user", "fullName employeeId")
+          .populate("reviewedBy", "fullName")
+          .lean()
+      : Promise.resolve([]),
     want("inventory")
-      ? InventoryItem.find().select("name usableStock damagedStock lostStock").sort({ name: 1 }).lean()
+      ? InventoryItem.find().select("name description usableStock damagedStock lostStock").sort({ name: 1 }).lean()
       : Promise.resolve([]),
   ]);
   const inventoryIssues = want("inventory")
@@ -1912,24 +2122,182 @@ operationsRoutes.get("/exports/records", requireAuth, allowRoleOrDuty(["CEO Supe
         .populate("employee", "fullName employeeId")
         .lean()
     : [];
+  const latestTransactions = want("inventory")
+    ? await StockTransaction.find({ item: { $in: inventory.map((item) => item._id) } })
+        .sort({ createdAt: -1 })
+        .populate("recordedBy", "fullName")
+        .lean()
+    : [];
+  const latestByItem = new Map<string, (typeof latestTransactions)[number]>();
+  for (const transaction of latestTransactions) {
+    const itemId = transaction.item?.toString();
+    if (itemId && !latestByItem.has(itemId)) latestByItem.set(itemId, transaction);
+  }
+  const issueReturns = want("inventory") && inventoryIssues.length
+    ? await ItemReturn.find({ issue: { $in: inventoryIssues.map((issue) => issue._id) } }).sort({ createdAt: -1 }).lean()
+    : [];
+  const returnsByIssue = new Map<string, string[]>();
+  for (const itemReturn of issueReturns) {
+    const issueId = itemReturn.issue?.toString();
+    if (!issueId) continue;
+    const labels = returnsByIssue.get(issueId) || [];
+    labels.push(itemReturn.condition || "Returned");
+    returnsByIssue.set(issueId, labels);
+  }
+  const advanceAudits = want("expenses")
+    ? await AuditLog.find({ action: "EXPENSE_ADVANCE_UPDATED" }).sort({ createdAt: -1 }).lean()
+    : [];
   const workbook = new ExcelJS.Workbook();
   if (want("accounts")) {
-    addSheet(workbook, "Accounts", [["Employee ID", "Name", "Email", "Phone", "Role", "Status"], ...users.map((user) => [user.employeeId || "", user.fullName, user.email, user.phone, user.role, user.status])]);
+    addSheet(workbook, "Accounts", [[
+      "Employee ID", "Name", "Email", "Phone", "Role", "Status", "CNIC #",
+      "Department", "Job title", "Supervisor", "Date of birth", "Address",
+      "Emergency contact", "Emergency phone", "Advance in hand", "Profile photo",
+    ], ...users.map((user) => [
+      user.employeeId || "",
+      user.fullName,
+      user.email,
+      user.phone,
+      user.role === "CEO Super Admin" ? "Director" : user.role,
+      user.status,
+      user.cnic || "",
+      user.profile?.department || "",
+      user.profile?.jobTitle || "",
+      user.profile?.supervisorName || "",
+      user.profile?.dateOfBirth || "",
+      user.profile?.address || "",
+      user.profile?.emergencyContactName || "",
+      user.profile?.emergencyContactPhone || "",
+      user.advanceBalance || 0,
+      user.profile?.photo?.secureUrl || "",
+    ])]);
   }
   if (want("attendance")) {
-    addSheet(workbook, "Attendance", [["Employee ID", "Name", "Date", "Status", "Minutes"], ...attendance.map((day) => [day.user?.employeeId || "", day.user?.fullName || "", day.date, day.status, day.totalWorkingMinutes || 0])]);
+    addSheet(workbook, "Attendance", [[
+      "Employee ID", "Name", "Date", "Status", "Minutes",
+      "Check In Time", "Check in location", "CheckOut Time", "Checkout location",
+    ], ...attendance.map((day) => {
+      const sessions = Array.isArray(day.sessions) ? day.sessions as Array<{
+        checkInAt?: Date;
+        checkOutAt?: Date;
+        checkInLocation?: { address?: string; latitude?: number; longitude?: number };
+        checkOutLocation?: { address?: string; latitude?: number; longitude?: number };
+      }> : [];
+      return [
+        day.user?.employeeId || "",
+        day.user?.fullName || "",
+        day.date,
+        day.status,
+        day.totalWorkingMinutes || 0,
+        sessions.map((session) => karachiDateTime(session.checkInAt)).filter(Boolean).join("; "),
+        sessions.map((session) => locationText(session.checkInLocation)).filter(Boolean).join("; "),
+        sessions.map((session) => karachiDateTime(session.checkOutAt)).filter(Boolean).join("; "),
+        sessions.map((session) => locationText(session.checkOutLocation)).filter(Boolean).join("; "),
+      ];
+    })]);
   }
   if (want("leave")) {
-    addSheet(workbook, "Leave", [["Employee ID", "Name", "Type", "From", "To", "Status"], ...leaves.map((leave) => [leave.user?.employeeId || "", leave.user?.fullName || "", leave.category, leave.fromDate, leave.toDate || "", leave.status])]);
+    addSheet(workbook, "Leave", [[
+      "Employee ID", "Name", "Type", "From", "To", "Status",
+      "Leave Request submission date & Time", "Leave Submission Location",
+      "Approved by", "Approval Time & Date", "Reason of Rejection /Approval if any",
+    ], ...leaves.map((leave) => [
+      leave.user?.employeeId || "",
+      leave.user?.fullName || "",
+      leave.category,
+      leave.fromDate,
+      leave.toDate || "",
+      leave.status,
+      karachiDateTime(leave.createdAt),
+      locationText(leave.submissionLocation),
+      populatedName(leave.approver),
+      karachiDateTime(leave.decidedAt),
+      leave.reasonForDecision || "",
+    ])]);
   }
   if (want("expenses")) {
-    addSheet(workbook, "Expenses", [["Employee ID", "Name", "Type", "Category", "Amount", "Advance deducted", "Payable", "Balance before", "Balance after", "Date", "Status"], ...expenses.map((expense) => [expense.employee?.employeeId || "", expense.employee?.fullName || "", expense.expenseType, expense.category, expense.amount, expense.advanceApplied || 0, Math.max(0, (expense.amount || 0) - (expense.advanceApplied || 0)), expense.advanceBalanceBefore || 0, expense.advanceBalanceAfter || 0, expense.expenseDate, expense.approvalStatus])]);
+    addSheet(workbook, "Expenses", [[
+      "Employee ID", "Name", "Type", "Category", "Other items", "Amount", "Advance deducted", "Payable",
+      "Balance before", "Balance after", "Date", "Status",
+      "Expenses Share Date & Time", "Detail of Purchase", "Advance payment Date & Time",
+      "Approval Date & Time", "Paid Date & Time", "Rejection Date & Time",
+    ], ...expenses.map((expense) => {
+      const employeeId = expense.employee?._id?.toString?.() || "";
+      const submittedAt = expense.createdAt ? new Date(expense.createdAt) : null;
+      const advanceAudit = advanceAudits.find((audit) =>
+        audit.targetRecord === employeeId &&
+        (!submittedAt || new Date(audit.createdAt) <= submittedAt)
+      );
+      return [
+        expense.employee?.employeeId || "",
+        expense.employee?.fullName || "",
+        expense.expenseType,
+        expense.category,
+        expense.otherDetail || "",
+        expense.amount,
+        expense.advanceApplied || 0,
+        Math.max(0, (expense.amount || 0) - (expense.advanceApplied || 0)),
+        expense.advanceBalanceBefore || 0,
+        expense.advanceBalanceAfter || 0,
+        expense.expenseDate,
+        expense.approvalStatus,
+        karachiDateTime(expense.createdAt),
+        expense.description || "",
+        karachiDateTime(advanceAudit?.createdAt),
+        expense.approvalStatus === "Approved" || expense.approvalStatus === "Paid" ? karachiDateTime(expense.decidedAt) : "",
+        karachiDateTime(expense.paidAt),
+        expense.approvalStatus === "Rejected" ? karachiDateTime(expense.decidedAt) : "",
+      ];
+    })]);
+  }
+  if (want("dailyReports")) {
+    addSheet(workbook, "Daily Work Report", [[
+      "Employee ID", "Name", "Report date", "Site", "Location", "Assigned work", "Completed work",
+      "Pending work", "Delay reason", "Working hours", "Materials", "Issues", "Remarks",
+      "Status", "Submitted at", "Reviewed by", "Reviewed at", "Review remarks",
+    ], ...reports.map((report) => [
+      report.user?.employeeId || "",
+      report.user?.fullName || "",
+      report.reportDate,
+      report.siteName,
+      report.siteLocation,
+      report.assignedWork,
+      report.completedWork,
+      report.pendingWork || "",
+      report.delayReason || "",
+      report.workingHours,
+      Array.isArray(report.materials)
+        ? report.materials.map((item: { name?: string; quantity?: string }) => `${item.name || ""} ${item.quantity || ""}`.trim()).join("; ")
+        : "",
+      report.issues || "",
+      report.additionalRemarks || "",
+      report.status,
+      karachiDateTime(report.submittedAt),
+      populatedName(report.reviewedBy),
+      karachiDateTime(report.reviewedAt),
+      report.reviewRemarks || "",
+    ])]);
   }
   if (want("inventory")) {
     const inUse = await inUseStockByItem();
-    addSheet(workbook, "Inventory", [["Item", "Usable", "In use", "Damaged", "Lost"], ...inventory.map((item) => [item.name, item.usableStock, inUse.get(item._id.toString()) || 0, item.damagedStock, item.lostStock])]);
+    addSheet(workbook, "Inventory", [[
+      "Item", "Usable", "In use", "Damaged", "Lost", "comments",
+      "Employee Name of Entry Done", "Entry Date & Time",
+    ], ...inventory.map((item) => {
+      const latest = latestByItem.get(item._id.toString());
+      return [
+        item.name,
+        item.usableStock,
+        inUse.get(item._id.toString()) || 0,
+        item.damagedStock,
+        item.lostStock,
+        latest?.notes || item.description || "",
+        populatedName(latest?.recordedBy),
+        karachiDateTime(latest?.createdAt),
+      ];
+    })]);
     addSheet(workbook, "Issued items", [
-      ["Date", "Item", "Employee", "Employee ID", "Category", "Quantity", "Returned", "Status", "Purpose"],
+      ["Date", "Item", "Employee", "Employee ID", "Category", "Quantity", "Returned", "Status", "Purpose", "Return Condition"],
       ...inventoryIssues.map((issue) => {
         const item = issue.item as { name?: string } | null;
         const employee = issue.employee as { fullName?: string; employeeId?: string } | null;
@@ -1948,6 +2316,7 @@ operationsRoutes.get("/exports/records", requireAuth, allowRoleOrDuty(["CEO Supe
           issue.returnedQuantity || 0,
           category === "Returnable" ? issue.status || "Issued" : "Issued",
           issue.purpose || "",
+          (returnsByIssue.get(issue._id.toString()) || []).join("; "),
         ];
       }),
     ]);

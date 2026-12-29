@@ -9,6 +9,7 @@ class StoreInventoryItem {
     required this.damagedStock,
     required this.lostStock,
     this.inUseStock = 0,
+    this.updatedAt,
   });
 
   final String id;
@@ -18,6 +19,7 @@ class StoreInventoryItem {
   final int damagedStock;
   final int lostStock;
   final int inUseStock;
+  final DateTime? updatedAt;
 
   factory StoreInventoryItem.fromJson(Map<String, dynamic> json) =>
       StoreInventoryItem(
@@ -28,6 +30,7 @@ class StoreInventoryItem {
         damagedStock: _int(json['damagedStock']),
         lostStock: _int(json['lostStock']),
         inUseStock: _int(json['inUseStock']),
+        updatedAt: _date(json['updatedAt']),
       );
 }
 
@@ -52,10 +55,11 @@ class StoreEmployee {
 
   bool matches(String query) {
     final needle = query.trim().toLowerCase();
-    if (needle.isEmpty) return true;
-    return name.toLowerCase().contains(needle) ||
-        (employeeId ?? '').toLowerCase().contains(needle) ||
-        role.toLowerCase().contains(needle);
+    if (needle.isEmpty) return false;
+    final parts = name.toLowerCase().split(RegExp(r'\s+'));
+    return name.toLowerCase().startsWith(needle) ||
+        parts.any((part) => part.startsWith(needle)) ||
+        (employeeId ?? '').toLowerCase().startsWith(needle);
   }
 
   factory StoreEmployee.fromJson(Map<String, dynamic> json) => StoreEmployee(
@@ -79,7 +83,10 @@ class StoreItemIssue {
     this.returnedCount = 0,
     this.damagedCount = 0,
     this.lostCount = 0,
+    this.usedCount = 0,
     this.history = const [],
+    this.issuedAt,
+    this.updatedAt,
   });
 
   final String id;
@@ -93,9 +100,64 @@ class StoreItemIssue {
   final int returnedCount;
   final int damagedCount;
   final int lostCount;
+  final int usedCount;
   final List<StoreIssueHistory> history;
+  final DateTime? issuedAt;
+  final DateTime? updatedAt;
 
   int get outstanding => quantity - returnedQuantity;
+
+  bool get canReturn =>
+      disposition != 'Permanent' && outstanding > 0;
+
+  String get outcomeLabel {
+    if (disposition == 'Permanent') return 'Issued';
+    if (outstanding > 0) {
+      return returnedQuantity > 0 ? 'Partially returned' : 'Issued';
+    }
+    if (lostCount > 0 &&
+        returnedCount == 0 &&
+        damagedCount == 0 &&
+        usedCount == 0) {
+      return 'Lost';
+    }
+    if (damagedCount > 0 &&
+        returnedCount == 0 &&
+        lostCount == 0 &&
+        usedCount == 0) {
+      return 'Damaged';
+    }
+    if (usedCount > 0 &&
+        returnedCount == 0 &&
+        lostCount == 0 &&
+        damagedCount == 0) {
+      return 'Used';
+    }
+    if (returnedCount > 0 &&
+        lostCount == 0 &&
+        damagedCount == 0 &&
+        usedCount == 0) {
+      return 'Returned';
+    }
+    if (lostCount > 0 ||
+        damagedCount > 0 ||
+        usedCount > 0 ||
+        returnedCount > 0) {
+      return 'Closed';
+    }
+    return status == 'Returned' ? 'Issued' : status;
+  }
+
+  String get countSummary {
+    final parts = <String>[
+      if (returnedCount > 0) 'Returned $returnedCount',
+      if (damagedCount > 0) 'Damaged $damagedCount',
+      if (lostCount > 0) 'Lost $lostCount',
+      if (usedCount > 0) 'Used $usedCount',
+      if (outstanding > 0 && disposition != 'Permanent') 'In use $outstanding',
+    ];
+    return parts.join('  •  ');
+  }
 
   factory StoreItemIssue.fromJson(Map<String, dynamic> json) {
     final item = json['item'] is Map
@@ -119,10 +181,13 @@ class StoreItemIssue {
       returnedCount: _int(json['returnedCount']),
       damagedCount: _int(json['damagedCount']),
       lostCount: _int(json['lostCount']),
+      usedCount: _int(json['usedCount']),
       history: [
         for (final row in history)
           if (row is Map) StoreIssueHistory.fromJson(Map<String, dynamic>.from(row)),
       ],
+      issuedAt: _date(json['issuedAt']),
+      updatedAt: _date(json['updatedAt']),
     );
   }
 }
@@ -132,17 +197,20 @@ class StoreIssueHistory {
     required this.quantity,
     required this.title,
     this.notes = '',
+    this.at,
   });
 
   final int quantity;
   final String title;
   final String notes;
+  final DateTime? at;
 
   factory StoreIssueHistory.fromJson(Map<String, dynamic> json) =>
       StoreIssueHistory(
         quantity: _int(json['quantity']),
         title: _text(json['title'], 'Returned'),
         notes: json['notes'] is String ? json['notes'] as String : '',
+        at: _date(json['at']),
       );
 }
 
@@ -258,3 +326,32 @@ String _text(Object? value, String fallback) =>
     value is String && value.isNotEmpty ? value : fallback;
 
 int _int(Object? value) => value is num ? value.toInt() : 0;
+
+DateTime? _date(Object? value) {
+  if (value is DateTime) return value;
+  if (value is String && value.isNotEmpty) return DateTime.tryParse(value);
+  return null;
+}
+
+String formatStoreDateTime(DateTime? value) {
+  if (value == null) return '';
+  final karachi = value.toUtc().add(const Duration(hours: 5));
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final hour = karachi.hour % 12 == 0 ? 12 : karachi.hour % 12;
+  final minute = karachi.minute.toString().padLeft(2, '0');
+  final period = karachi.hour >= 12 ? 'PM' : 'AM';
+  return '${karachi.day} ${months[karachi.month - 1]} ${karachi.year}, $hour:$minute $period';
+}

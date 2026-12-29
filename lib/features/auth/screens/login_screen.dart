@@ -82,10 +82,9 @@ class _LoginScreenState extends State<LoginScreen> {
       );
       if (!mounted) return;
 
-      Navigator.of(context).pushReplacementNamed(
-        AppRoutes.dashboardForRole(session.user.role),
-        arguments: session,
-      );
+      Navigator.of(
+        context,
+      ).pushReplacementNamed(AppRoutes.homeFor(session), arguments: session);
     } on AuthException catch (error) {
       var message = error.message;
       final securityService = widget.securityService;

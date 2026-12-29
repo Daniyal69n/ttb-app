@@ -66,6 +66,7 @@ class PayrollRecord {
     required this.lwpEquivalentDays,
     required this.deduction,
     required this.adjustmentTotal,
+    this.salaryAdvanceRecovery = 0,
     required this.netPayable,
     required this.status,
     this.approvedAt,
@@ -85,6 +86,7 @@ class PayrollRecord {
   final double lwpEquivalentDays;
   final double deduction;
   final double adjustmentTotal;
+  final double salaryAdvanceRecovery;
   final double netPayable;
   final String status;
   final DateTime? approvedAt;
@@ -104,6 +106,8 @@ class PayrollRecord {
     lwpEquivalentDays: (json['lwpEquivalentDays'] as num).toDouble(),
     deduction: (json['deduction'] as num).toDouble(),
     adjustmentTotal: (json['adjustmentTotal'] as num?)?.toDouble() ?? 0,
+    salaryAdvanceRecovery:
+        (json['salaryAdvanceRecovery'] as num?)?.toDouble() ?? 0,
     netPayable: (json['netPayable'] as num).toDouble(),
     status: json['status'] as String,
     approvedAt: _date(json['approvedAt']),
@@ -119,6 +123,7 @@ class PayrollSummary {
     required this.lwpDays,
     required this.halfDays,
     required this.lwpDeduction,
+    this.salaryAdvanceRecovery = 0,
     required this.totalPayable,
     required this.pendingApprovals,
     required this.items,
@@ -130,6 +135,7 @@ class PayrollSummary {
   final double lwpDays;
   final int halfDays;
   final double lwpDeduction;
+  final double salaryAdvanceRecovery;
   final double totalPayable;
   final int pendingApprovals;
   final List<PayrollRecord> items;
@@ -141,6 +147,8 @@ class PayrollSummary {
     lwpDays: (json['lwpDays'] as num?)?.toDouble() ?? 0,
     halfDays: (json['halfDays'] as num?)?.toInt() ?? 0,
     lwpDeduction: (json['lwpDeduction'] as num?)?.toDouble() ?? 0,
+    salaryAdvanceRecovery:
+        (json['salaryAdvanceRecovery'] as num?)?.toDouble() ?? 0,
     totalPayable: (json['totalPayable'] as num?)?.toDouble() ?? 0,
     pendingApprovals: (json['pendingApprovals'] as num?)?.toInt() ?? 0,
     items: ((json['items'] as List<dynamic>?) ?? const [])

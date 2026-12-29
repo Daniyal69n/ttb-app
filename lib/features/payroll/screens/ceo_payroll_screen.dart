@@ -9,6 +9,7 @@ import '../models/payroll_data.dart';
 import '../services/api_payroll_service.dart';
 import '../services/payroll_service.dart';
 import '../services/salary_slip_pdf.dart';
+import 'salary_advance_management_screen.dart';
 
 class CeoPayrollScreen extends StatefulWidget {
   const CeoPayrollScreen({
@@ -428,24 +429,26 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'CEO access is required.',
+            'Director access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),
       );
     }
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         backgroundColor: AppColors.black,
         appBar: AppBar(
           title: const Text('Salary & Payroll'),
           backgroundColor: AppColors.darkSurface,
           bottom: const TabBar(
+            isScrollable: true,
             tabs: [
               Tab(text: 'Payroll'),
               Tab(text: 'Salary setup'),
               Tab(text: 'Annual report'),
+              Tab(text: 'Salary Advance Management'),
             ],
           ),
         ),
@@ -458,6 +461,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
                   _buildPayrollTab(),
                   _buildSalaryTab(),
                   _buildAnnualTab(),
+                  _buildAdvanceTab(),
                 ],
               ),
       ),
@@ -484,6 +488,7 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
         lwpDays: 0,
         halfDays: 0,
         lwpDeduction: 0,
+        salaryAdvanceRecovery: 0,
         totalPayable: 0,
         pendingApprovals: 0,
         items: const [],
@@ -496,6 +501,10 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
       lwpDays: items.fold(0, (sum, item) => sum + item.lwpDays),
       halfDays: items.fold(0, (sum, item) => sum + item.halfDays),
       lwpDeduction: items.fold(0, (sum, item) => sum + item.deduction),
+      salaryAdvanceRecovery: items.fold(
+        0,
+        (sum, item) => sum + item.salaryAdvanceRecovery,
+      ),
       totalPayable: items.fold(0, (sum, item) => sum + item.netPayable),
       pendingApprovals: items
           .where((item) => item.status.toLowerCase() == 'pending')
@@ -635,6 +644,10 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
       _MetricTile(label: 'LWP days', value: _days(payroll.lwpDays)),
       _MetricTile(label: 'Half-days', value: '${payroll.halfDays}'),
       _MetricTile(label: 'LWP deduction', value: _money(payroll.lwpDeduction)),
+      _MetricTile(
+        label: 'Salary advance recovery',
+        value: _money(payroll.salaryAdvanceRecovery),
+      ),
       _MetricTile(label: 'Total payable', value: _money(payroll.totalPayable)),
       _MetricTile(
         label: 'Pending approvals',
@@ -694,12 +707,21 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
               style: TextStyle(color: AppColors.white.withValues(alpha: 0.65)),
             ),
           const Divider(height: 20),
-          _dataRow('Monthly salary', _money(record.monthlySalary)),
+          _dataRow('Basic / monthly salary', _money(record.monthlySalary)),
           _dataRow('LWP days', _days(record.lwpDays)),
           _dataRow('Half-days', '${record.halfDays}'),
           _dataRow('LWP equivalents', _days(record.lwpEquivalentDays)),
-          _dataRow('Deduction', _money(record.deduction)),
-          _dataRow('Authorized adjustments', _money(record.adjustmentTotal)),
+          _dataRow('LWP deduction', _money(record.deduction)),
+          _dataRow(
+            'Other deductions',
+            _money(record.adjustmentTotal < 0 ? -record.adjustmentTotal : 0),
+          ),
+          if (record.adjustmentTotal != 0)
+            _dataRow('Adjustments', _money(record.adjustmentTotal)),
+          _dataRow(
+            'Salary advance recovery',
+            _money(record.salaryAdvanceRecovery),
+          ),
           _dataRow('Net payable', _money(record.netPayable), strong: true),
           const SizedBox(height: 8),
           Wrap(
@@ -903,6 +925,38 @@ class _CeoPayrollScreenState extends State<CeoPayrollScreen> {
       ),
     );
   }
+
+  Widget _buildAdvanceTab() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      const Text(
+        'Salary Advance Management',
+        style: TextStyle(
+          color: AppColors.white,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'Create employee salary advances, review outstanding balances, and keep repayment history separate from monthly salary setup.',
+        style: TextStyle(color: AppColors.white),
+      ),
+      const SizedBox(height: 16),
+      FilledButton.icon(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => SalaryAdvanceManagementScreen(
+              session: widget.session,
+              service: widget.service,
+            ),
+          ),
+        ),
+        icon: const Icon(Icons.account_balance_wallet_outlined),
+        label: const Text('Open Salary Advance Management'),
+      ),
+    ],
+  );
 }
 
 class _MetricTile extends StatelessWidget {

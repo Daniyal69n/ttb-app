@@ -80,7 +80,7 @@ class _AdminAccountCreationScreenState extends State<AdminAccountCreationScreen>
       setState(() {
         _success = true;
         _message =
-            '${_role == 'GM Admin' ? 'GM' : _role} account created. Its first device needs CEO approval.';
+            '${_role == 'GM Admin' ? 'GM' : _role} account created. Its first device needs Director approval.';
         _name.clear();
         _email.clear();
         _phone.clear();

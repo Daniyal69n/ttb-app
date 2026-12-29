@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../../core/network/api_client.dart';
 import '../models/employee_dashboard_data.dart';
 import '../models/employee_location.dart';
+import 'attendance_location_label.dart';
 import 'employee_dashboard_data_service.dart';
 
 class ApiEmployeeDashboardDataService implements EmployeeDashboardDataService {
@@ -23,8 +24,78 @@ class ApiEmployeeDashboardDataService implements EmployeeDashboardDataService {
     if (data is! Map) {
       throw const ApiException('The employee dashboard response was invalid.');
     }
-    yield employeeDashboardDataFromJson(Map<String, dynamic>.from(data));
+    yield await _resolveAttendancePlaces(
+      employeeDashboardDataFromJson(Map<String, dynamic>.from(data)),
+    );
   }
+}
+
+Future<EmployeeDashboardData> _resolveAttendancePlaces(
+  EmployeeDashboardData data,
+) async {
+  final attendance = data.attendance;
+  if (attendance == null) return data;
+  final months = <MonthlyAttendanceSummary>[];
+  for (final month in attendance.months) {
+    final records = <AttendanceHistoryRecord>[];
+    for (final record in month.records) {
+      records.add(
+        AttendanceHistoryRecord(
+          date: record.date,
+          status: record.status,
+          employeeId: record.employeeId,
+          companyCode: record.companyCode,
+          companyCodes: record.companyCodes,
+          halfDayPeriod: record.halfDayPeriod,
+          approvedLeaveReference: record.approvedLeaveReference,
+          leaveTypeLabel: record.leaveTypeLabel,
+          remarks: record.remarks,
+          recordSource: record.recordSource,
+          checkInAt: record.checkInAt,
+          checkOutAt: record.checkOutAt,
+          checkInLocation: record.checkInLocation,
+          checkOutLocation: record.checkOutLocation,
+          checkInLocationName: await resolveAttendancePlace(
+            address: record.checkInLocationName,
+            location: record.checkInLocation,
+          ),
+          checkOutLocationName: record.checkOutAt == null
+              ? null
+              : await resolveAttendancePlace(
+                  address: record.checkOutLocationName,
+                  location: record.checkOutLocation,
+                ),
+          shortTimeStartMinuteOfDay: record.shortTimeStartMinuteOfDay,
+          shortTimeEndMinuteOfDay: record.shortTimeEndMinuteOfDay,
+        ),
+      );
+    }
+    months.add(
+      MonthlyAttendanceSummary(
+        month: month.month,
+        workingDays: month.workingDays,
+        presentDays: month.presentDays,
+        leaveDays: month.leaveDays,
+        halfDays: month.halfDays,
+        lwpDays: month.lwpDays,
+        records: records,
+      ),
+    );
+  }
+  return EmployeeDashboardData(
+    todayAttendanceStatus: data.todayAttendanceStatus,
+    attendance: AnnualAttendanceSummary(
+      year: attendance.year,
+      workingDays: attendance.workingDays,
+      presentDays: attendance.presentDays,
+      leaveDays: attendance.leaveDays,
+      halfDays: attendance.halfDays,
+      lwpDays: attendance.lwpDays,
+      months: months,
+    ),
+    expenses: data.expenses,
+    dailyReports: data.dailyReports,
+  );
 }
 
 EmployeeDashboardData employeeDashboardDataFromJson(Map<String, dynamic> json) {
@@ -139,7 +210,12 @@ EmployeeDashboardData employeeDashboardDataFromJson(Map<String, dynamic> json) {
     }
   }
 
-  final expenseSummary = _expenseSummary(expenses, year, today);
+  final expenseSummary = _expenseSummary(
+    expenses,
+    year,
+    today,
+    advanceInHand: (json['advanceBalance'] as num?)?.toDouble() ?? 0,
+  );
   final reportSummary = _reportSummary(reports, year, today);
   return EmployeeDashboardData(
     todayAttendanceStatus: todayRecord?.status,
@@ -230,10 +306,16 @@ EmployeeLocation? _location(Object? value, DateTime capturedAt) {
 String? _locationName(Object? value) {
   if (value is! Map) return null;
   final address = value['address'];
-  if (address is String && address.trim().isNotEmpty) return address.trim();
-  if (value['latitude'] is num && value['longitude'] is num) {
-    return '${(value['latitude'] as num).toStringAsFixed(5)}, '
-        '${(value['longitude'] as num).toStringAsFixed(5)}';
+  if (address is String && address.trim().isNotEmpty) {
+    final cleaned = address
+        .replaceAll(RegExp(r'Last known location\s*·\s*', caseSensitive: false), '')
+        .replaceAll(
+          RegExp(r'\s*·?\s*Automatic checkout at 6:01 PM', caseSensitive: false),
+          '',
+        )
+        .replaceAll(RegExp(r'^\s*·\s*|\s*·\s*$'), '')
+        .trim();
+    if (cleaned.isNotEmpty) return cleaned;
   }
   return null;
 }
@@ -275,8 +357,9 @@ Map<String, double> _approvedLeaveWeights(
 ExpenseSummary _expenseSummary(
   List<Map<String, dynamic>> items,
   int year,
-  DateTime today,
-) {
+  DateTime today, {
+  double advanceInHand = 0,
+}) {
   final monthly = <int, double>{};
   final categories = <String, double>{};
   var approved = 0;
@@ -294,6 +377,11 @@ ExpenseSummary _expenseSummary(
     if (date.isAfter(_lastIncludedDate(year, today))) continue;
     submitted++;
     final category = item['category'] as String? ?? 'Other';
+    final otherDetail = item['otherDetail'] as String?;
+    final categoryLabel =
+        category == 'Other' && otherDetail?.trim().isNotEmpty == true
+        ? 'Other · ${otherDetail!.trim()}'
+        : category;
     monthly.update(
       date.month,
       (value) => value + amount.toDouble(),
@@ -314,8 +402,8 @@ ExpenseSummary _expenseSummary(
     }
     recent.add(
       ExpenseClaimSummary(
-        title: category,
-        category: category,
+        title: categoryLabel,
+        category: categoryLabel,
         amount: amount.toDouble(),
         submittedAt: createdAt,
         advanceApplied: (item['advanceApplied'] as num?)?.toDouble() ?? 0,
@@ -362,6 +450,7 @@ ExpenseSummary _expenseSummary(
     months: months,
     categories: categoryItems,
     recentClaims: recent.toList(growable: false),
+    advanceInHand: advanceInHand,
   );
 }
 

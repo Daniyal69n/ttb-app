@@ -36,21 +36,22 @@ void main() {
         id: 'employee-1',
         email: 'employee@example.test',
         role: UserRole.storeKeeper,
+        profile: EmployeeProfile(photoUrl: 'test-photo'),
       ),
     );
     await tester.pumpWidget(
       MaterialApp(
         home: const SplashScreen(authService: _RestoringAuthService(session)),
         routes: {
-          AppRoutes.storeManagement: (_) =>
-              const Scaffold(body: Text('Store dashboard')),
+          AppRoutes.employeeDashboard: (_) =>
+              const Scaffold(body: Text('Employee dashboard')),
         },
       ),
     );
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
 
-    expect(find.text('Store dashboard'), findsOneWidget);
+    expect(find.text('Employee dashboard'), findsOneWidget);
   });
 
   testWidgets('splash opens login when there is no saved session', (

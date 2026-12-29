@@ -18,6 +18,7 @@ import '../services/api_attendance_service.dart';
 import '../services/api_expense_service.dart';
 import '../services/leave_management_service.dart';
 import '../services/location_service.dart';
+import '../services/attendance_location_label.dart';
 import '../services/offline_place_lookup_service.dart';
 
 class MyAttendanceScreen extends StatefulWidget {
@@ -139,7 +140,10 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
       if (sessions.any((session) => session == null)) {
         throw const ApiException('The attendance response was invalid.');
       }
-      final restored = sessions.cast<_LiveAttendance>();
+      final restored = <_LiveAttendance>[];
+      for (final session in sessions.cast<_LiveAttendance>()) {
+        restored.add(await _withResolvedPlaces(session));
+      }
       if (!mounted) return;
       setState(() {
         _todaySessions
@@ -194,11 +198,37 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     );
   }
 
+  Future<_LiveAttendance> _withResolvedPlaces(_LiveAttendance session) async {
+    final checkInName = await resolveAttendancePlace(
+      address: session.checkInPlace?.primaryLabel,
+      location: session.checkInLocation,
+      places: widget.placeLookupService,
+    );
+    final checkOutName = session.checkOutLocation == null
+        ? null
+        : await resolveAttendancePlace(
+            address: session.checkOutPlace?.primaryLabel,
+            location: session.checkOutLocation,
+            places: widget.placeLookupService,
+          );
+    return _LiveAttendance(
+      checkInAt: session.checkInAt,
+      checkInLocation: session.checkInLocation,
+      checkInPlace: checkInName == null
+          ? session.checkInPlace
+          : PlaceLookupResult(venueName: checkInName),
+      companyCode: session.companyCode,
+      checkOutAt: session.checkOutAt,
+      checkOutLocation: session.checkOutLocation,
+      checkOutPlace: checkOutName == null
+          ? session.checkOutPlace
+          : PlaceLookupResult(venueName: checkOutName),
+    );
+  }
+
   PlaceLookupResult? _placeFromLocation(Object? value) {
     if (value is! Map) return null;
-    final address = value['address'];
-    if (address is! String || address.trim().isEmpty) return null;
-    return PlaceLookupResult(venueName: address.trim());
+    return placeFromAttendanceAddress(value['address'] as String?);
   }
 
   EmployeeLocation? _employeeLocationFromJson(
@@ -549,7 +579,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
             title: const Text('Late check-in'),
             content: Text(
               standby
-                  ? 'Standby check-in is 9:00 AM to 6:00 PM. Outside those hours this check-in needs GM or CEO approval.'
+                  ? 'Standby check-in is 9:00 AM to 6:00 PM. Outside those hours this check-in needs GM or Director approval.'
                   : 'Attendance check-in is 9:00 AM to 11:00 AM. After 11:00 AM this check-in needs GM, Admin, or Director approval.',
             ),
             actions: [
@@ -1329,6 +1359,7 @@ class _AttendanceTimeline extends StatelessWidget {
               );
               final isSelected = _sameDay(date, selectedDate);
               final isWeekend = !policy.isWorkingDay(date);
+              final onApprovedLeave = _isApprovedLeaveDay(record);
               return InkWell(
                 key: ValueKey('attendance-day-${_dayKey(date)}'),
                 onTap: () => onSelectDate(date),
@@ -1336,12 +1367,16 @@ class _AttendanceTimeline extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   decoration: BoxDecoration(
-                    color: isSelected
+                    color: onApprovedLeave
+                        ? const Color(0xFFE53935).withValues(alpha: 0.72)
+                        : isSelected
                         ? AppColors.primaryPurple.withValues(alpha: 0.26)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(12),
                     border: isSelected
                         ? Border.all(color: AppColors.primaryPurple)
+                        : onApprovedLeave
+                        ? Border.all(color: const Color(0xFFFF8A80))
                         : null,
                   ),
                   child: Column(
@@ -2402,7 +2437,9 @@ class _ExpenseHistoryCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  expense.category,
+                  expense.otherDetail?.trim().isNotEmpty == true
+                      ? '${expense.category} · ${expense.otherDetail}'
+                      : expense.category,
                   style: TextStyle(
                     color: AppColors.white.withValues(alpha: 0.75),
                     fontSize: 12,
@@ -2673,6 +2710,14 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
         );
         return;
       }
+      if (draft.category == 'Other' &&
+          draft.otherDetailController.text.trim().isEmpty) {
+        setState(
+          () => _validationError =
+              'Enter what the other expense is for each Other category.',
+        );
+        return;
+      }
       if (amount == null || amount <= 0) {
         setState(
           () => _validationError = 'Enter an expense amount greater than zero.',
@@ -2720,6 +2765,9 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
               draft.siteController.text.trim(),
               draft.notesController.text.trim(),
             ].where((value) => value.isNotEmpty).join(' · '),
+            otherDetail: draft.category == 'Other'
+                ? draft.otherDetailController.text.trim()
+                : null,
           );
           draft.submittedClaim = saved;
         }
@@ -2734,6 +2782,7 @@ class _CheckoutSheetState extends State<_CheckoutSheet> {
             siteName: draft.siteController.text.trim(),
             amountPkr: submitted.amount,
             category: submitted.category,
+            otherDetail: submitted.otherDetail,
             notes: draft.notesController.text.trim(),
             receiptPath: draft.receiptPath,
             receiptName: draft.receiptName,
@@ -3141,7 +3190,8 @@ class _ExpenseEntryCard extends StatelessWidget {
             children: [
               Text(
                 '${draft.siteController.text} · '
-                '${draft.category ?? 'Category not selected'}',
+                '${draft.category ?? 'Category not selected'}'
+                '${draft.category == 'Other' && draft.otherDetailController.text.trim().isNotEmpty ? ' · ${draft.otherDetailController.text.trim()}' : ''}',
                 style: TextStyle(
                   color: AppColors.white.withValues(alpha: 0.75),
                   fontSize: 12,
@@ -3203,6 +3253,15 @@ class _ExpenseEntryCard extends StatelessWidget {
             decoration: _entryDecoration('Expense Category'),
             dropdownColor: AppColors.darkSurface,
           ),
+          if (draft.category == 'Other') ...[
+            const SizedBox(height: 10),
+            TextField(
+              key: ValueKey('expense-other-$index'),
+              controller: draft.otherDetailController,
+              decoration: _entryDecoration('What are the other items?'),
+              onChanged: (_) => onChanged(),
+            ),
+          ],
           const SizedBox(height: 10),
           TextField(
             key: ValueKey('expense-amount-$index'),
@@ -3313,6 +3372,7 @@ class _ExpenseDraft {
   final siteController = TextEditingController();
   final amountController = TextEditingController();
   final notesController = TextEditingController();
+  final otherDetailController = TextEditingController();
   String? category;
   String? receiptPath;
   String? receiptName;
@@ -3325,6 +3385,7 @@ class _ExpenseDraft {
       siteController.text.trim().isNotEmpty ||
       amountController.text.trim().isNotEmpty ||
       notesController.text.trim().isNotEmpty ||
+      otherDetailController.text.trim().isNotEmpty ||
       category != null ||
       receiptPath != null;
 
@@ -3332,6 +3393,7 @@ class _ExpenseDraft {
     siteController.dispose();
     amountController.dispose();
     notesController.dispose();
+    otherDetailController.dispose();
   }
 }
 
@@ -3346,6 +3408,7 @@ class _ExpenseEntry {
     required this.amountPkr,
     required this.category,
     required this.notes,
+    this.otherDetail,
     required this.submittedAt,
     this.receiptPath,
     this.receiptName,
@@ -3359,6 +3422,7 @@ class _ExpenseEntry {
   final String siteName;
   final double amountPkr;
   final String category;
+  final String? otherDetail;
   final String notes;
   final DateTime submittedAt;
   final String? receiptPath;
@@ -3451,6 +3515,16 @@ AttendanceHistoryRecord? _recordForDate(
   return null;
 }
 
+bool _isApprovedLeaveDay(AttendanceHistoryRecord? record) {
+  if (record == null) return false;
+  if (record.approvedLeaveReference != null) return true;
+  final codes = _attendanceCodesFor(record);
+  return codes.contains(CompanyAttendanceCode.cl) ||
+      codes.contains(CompanyAttendanceCode.sl) ||
+      codes.contains(CompanyAttendanceCode.eol) ||
+      codes.contains(CompanyAttendanceCode.stl);
+}
+
 CompanyAttendanceCode? _attendanceCodeFor(AttendanceHistoryRecord record) {
   final codes = _attendanceCodesFor(record);
   if (codes.contains(CompanyAttendanceCode.ws)) return CompanyAttendanceCode.ws;
@@ -3537,7 +3611,8 @@ String _weekLabel(DateTime date) {
 }
 
 String _historyLocation(String? name, EmployeeLocation? location) {
-  if (name != null && name.trim().isNotEmpty) return name.trim();
+  final cleaned = readableAttendancePlace(name);
+  if (cleaned != null) return cleaned;
   if (location != null) {
     return '${location.latitude.toStringAsFixed(5)}, '
         '${location.longitude.toStringAsFixed(5)}';

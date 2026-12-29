@@ -1,5 +1,6 @@
 import '../../../core/network/api_client.dart';
 import '../models/payroll_data.dart';
+import '../models/salary_advance_data.dart';
 import 'payroll_service.dart';
 
 class ApiPayrollService implements PayrollService {
@@ -145,6 +146,104 @@ class ApiPayrollService implements PayrollService {
     );
     final data = response['data'] as Map<String, dynamic>;
     return data['salarySlipUrl'] as String;
+  }
+
+  @override
+  Future<SalaryAdvanceDashboard> getSalaryAdvances() async {
+    final response = await ApiClient.instance.get('/payroll/advances');
+    return SalaryAdvanceDashboard.fromJson(
+      response['data'] as Map<String, dynamic>,
+    );
+  }
+
+  @override
+  Future<SalaryAdvanceRecord> createSalaryAdvance({
+    required String employeeId,
+    required double totalAmount,
+    required double monthlyDeduction,
+    required DateTime advanceDate,
+    required String firstDeductionMonth,
+    required String reason,
+  }) async {
+    final response = await ApiClient.instance.post('/payroll/advances', {
+      'employeeId': employeeId,
+      'totalAmount': totalAmount,
+      'monthlyDeduction': monthlyDeduction,
+      'advanceDate': _dateKey(advanceDate),
+      'firstDeductionMonth': firstDeductionMonth,
+      'reason': reason,
+    }, authenticated: true);
+    return SalaryAdvanceRecord.fromJson(
+      response['data'] as Map<String, dynamic>,
+    );
+  }
+
+  @override
+  Future<SalaryAdvanceRecord> adjustSalaryAdvance({
+    required String advanceId,
+    double? monthlyDeduction,
+    double? remainingBalance,
+    required String reason,
+  }) async {
+    final response = await ApiClient.instance.patch(
+      '/payroll/advances/${Uri.encodeComponent(advanceId)}',
+      {
+        'monthlyDeduction': ?monthlyDeduction,
+        'remainingBalance': ?remainingBalance,
+        'reason': reason,
+      },
+      authenticated: true,
+    );
+    return SalaryAdvanceRecord.fromJson(
+      response['data'] as Map<String, dynamic>,
+    );
+  }
+
+  @override
+  Future<SalaryAdvanceRecord> cancelSalaryAdvance({
+    required String advanceId,
+    required String reason,
+  }) async {
+    final response = await ApiClient.instance.post(
+      '/payroll/advances/${Uri.encodeComponent(advanceId)}/cancel',
+      {'reason': reason},
+      authenticated: true,
+    );
+    return SalaryAdvanceRecord.fromJson(
+      response['data'] as Map<String, dynamic>,
+    );
+  }
+
+  @override
+  Future<SalaryAdvanceRecord> repaySalaryAdvance({
+    required String advanceId,
+    required double amount,
+    required String reason,
+  }) async {
+    final response = await ApiClient.instance.post(
+      '/payroll/advances/${Uri.encodeComponent(advanceId)}/repay',
+      {'amount': amount, 'reason': reason},
+      authenticated: true,
+    );
+    return SalaryAdvanceRecord.fromJson(
+      response['data'] as Map<String, dynamic>,
+    );
+  }
+
+  @override
+  Future<List<SalaryAdvanceRepayment>> getSalaryAdvanceRepayments(
+    String advanceId,
+  ) async {
+    final response = await ApiClient.instance.get(
+      '/payroll/advances/${Uri.encodeComponent(advanceId)}',
+    );
+    final data = response['data'] as Map<String, dynamic>;
+    return ((data['repayments'] as List<dynamic>?) ?? const [])
+        .map(
+          (item) =>
+              SalaryAdvanceRepayment.fromJson(item as Map<String, dynamic>),
+        )
+        .toList(growable: false);
   }
 }
 

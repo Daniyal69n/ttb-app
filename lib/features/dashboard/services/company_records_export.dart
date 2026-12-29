@@ -4,12 +4,16 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
 import 'local_file_bytes.dart';
 
-const _xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const _xlsxType =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+enum _ExcelAction { download, share }
 
 Future<void> downloadCompanyRecords(BuildContext context) async {
   final choice = await showModalBottomSheet<_RecordsChoice>(
@@ -25,43 +29,151 @@ Future<void> downloadCompanyRecords(BuildContext context) async {
     final bytes = await ApiClient.instance.getBytes(
       '/exports/records?kind=${choice.kind}&from=$from&to=$to',
     );
-    final name = 'ttb-${choice.kind}-$from-to-$to.xlsx';
-    final saved = await FilePicker.saveFile(
-      dialogTitle: 'Save company records',
-      fileName: name,
-      mimeType: _xlsxType,
-      bytes: Uint8List.fromList(bytes),
-    );
-    if (saved == null || !context.mounted) return;
-    final path = saved.isScheme('file')
-        ? saved.toFilePath()
-        : kIsWeb
-        ? null
-        : await copyBytesForOpening(name, bytes);
-    if (path == null) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Saved as $name. Open it with Google Sheets or Excel.'),
-        ),
-      );
-      return;
-    }
-    final opened = await OpenFilex.open(path, type: _xlsxType);
     if (!context.mounted) return;
-    if (opened.type != ResultType.done) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Saved as $name. Open it with Google Sheets or Excel.'),
-        ),
-      );
-    }
+    final name = 'ttb-${choice.kind}-$from-to-$to.xlsx';
+    await _offerExcelActions(
+      context,
+      name: name,
+      bytes: bytes,
+      saveTitle: 'Save company records',
+      openHint: 'Open it with Google Sheets or Excel.',
+    );
   } on ApiException catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
     }
+  }
+}
+
+Future<void> _offerExcelActions(
+  BuildContext context, {
+  required String name,
+  required List<int> bytes,
+  required String saveTitle,
+  required String openHint,
+}) async {
+  final action = await showModalBottomSheet<_ExcelAction>(
+    context: context,
+    backgroundColor: AppColors.darkSurface,
+    builder: (context) => Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        16 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Excel file ready',
+            style: TextStyle(
+              color: AppColors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            name,
+            style: const TextStyle(color: AppColors.white),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, _ExcelAction.share),
+            icon: const Icon(Icons.share_outlined),
+            label: const Text('Share via WhatsApp'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.pop(context, _ExcelAction.download),
+            icon: const Icon(Icons.download_outlined),
+            label: const Text('Download'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (action == null || !context.mounted) return;
+  if (action == _ExcelAction.share) {
+    await _shareExcel(context, name, bytes);
+    return;
+  }
+  await _saveExcel(
+    context,
+    name: name,
+    bytes: bytes,
+    saveTitle: saveTitle,
+    openHint: openHint,
+  );
+}
+
+Future<void> _shareExcel(
+  BuildContext context,
+  String name,
+  List<int> bytes,
+) async {
+  try {
+    final data = Uint8List.fromList(bytes);
+    final file = kIsWeb
+        ? XFile.fromData(data, name: name, mimeType: _xlsxType)
+        : XFile(
+            await copyBytesForOpening(name, bytes),
+            name: name,
+            mimeType: _xlsxType,
+          );
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [file],
+        fileNameOverrides: [name],
+        title: 'Share Excel',
+        subject: name,
+        downloadFallbackEnabled: true,
+      ),
+    );
+  } catch (_) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Could not share $name. Download it instead.')),
+    );
+  }
+}
+
+Future<void> _saveExcel(
+  BuildContext context, {
+  required String name,
+  required List<int> bytes,
+  required String saveTitle,
+  required String openHint,
+}) async {
+  final saved = await FilePicker.saveFile(
+    dialogTitle: saveTitle,
+    fileName: name,
+    mimeType: _xlsxType,
+    bytes: Uint8List.fromList(bytes),
+  );
+  if (saved == null || !context.mounted) return;
+  final path = saved.isScheme('file')
+      ? saved.toFilePath()
+      : kIsWeb
+      ? null
+      : await copyBytesForOpening(name, bytes);
+  if (path == null) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Saved as $name. $openHint')),
+    );
+    return;
+  }
+  final opened = await OpenFilex.open(path, type: _xlsxType);
+  if (!context.mounted) return;
+  if (opened.type != ResultType.done) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Saved as $name. $openHint')),
+    );
   }
 }
 
@@ -91,6 +203,7 @@ class _RecordsPickerState extends State<_RecordsPicker> {
     ('attendance', 'Attendance records'),
     ('expenses', 'Expense records'),
     ('accounts', 'Account records'),
+    ('dailyReports', 'Daily work reports'),
     ('inventory', 'Inventory records'),
   ];
 
@@ -121,7 +234,12 @@ class _RecordsPickerState extends State<_RecordsPicker> {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
+    padding: EdgeInsets.fromLTRB(
+      16,
+      16,
+      16,
+      16 + MediaQuery.paddingOf(context).bottom,
+    ),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -136,7 +254,7 @@ class _RecordsPickerState extends State<_RecordsPicker> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Choose what to include and the date range. Attendance, leave, expenses, and issued inventory use those dates. Account and stock totals are the current lists.',
+          'Choose what to include and the date range. Attendance, leave, expenses, daily work reports, and issued inventory use those dates. Account and stock totals are the current lists.',
           style: TextStyle(color: AppColors.white),
         ),
         const SizedBox(height: 12),
@@ -204,31 +322,19 @@ Future<void> downloadAttendanceSheet(BuildContext context) async {
     );
     final name =
         'monthly-attendance-${choice.year}-${choice.month.toString().padLeft(2, '0')}-${choice.from}-to-${choice.to}.xlsx';
-    final saved = await FilePicker.saveFile(
-      dialogTitle: 'Save monthly attendance',
-      fileName: name,
-      mimeType: _xlsxType,
-      bytes: Uint8List.fromList(bytes),
-    );
-    if (saved == null || !context.mounted) return;
-    final path = saved.isScheme('file')
-        ? saved.toFilePath()
-        : kIsWeb
-        ? null
-        : await copyBytesForOpening(name, bytes);
-    if (path == null || !context.mounted) return;
-    final opened = await OpenFilex.open(path, type: _xlsxType);
     if (!context.mounted) return;
-    if (opened.type != ResultType.done) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved as $name. Open it with Excel or Sheets.')),
-      );
-    }
+    await _offerExcelActions(
+      context,
+      name: name,
+      bytes: bytes,
+      saveTitle: 'Save monthly attendance',
+      openHint: 'Open it with Excel or Sheets.',
+    );
   } on ApiException catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
     }
   }
 }
@@ -330,9 +436,12 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
 
   Future<void> _load() async {
     try {
-      final response = await ApiClient.instance.get('/exports/attendance-people');
+      final response = await ApiClient.instance.get(
+        '/exports/attendance-people',
+      );
       final data = response['data'];
-      if (data is! List) throw const ApiException('The people list was invalid.');
+      if (data is! List)
+        throw const ApiException('The people list was invalid.');
       final people = data.map((item) {
         final row = Map<String, dynamic>.from(item as Map);
         final id = row['employeeId'];
@@ -372,12 +481,24 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
   @override
   Widget build(BuildContext context) {
     const months = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December',
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
     ];
     return SafeArea(
       child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.86,
           child: Column(
@@ -387,7 +508,11 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                 padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
                 child: Text(
                   'Monthly attendance sheet',
-                  style: TextStyle(color: AppColors.white, fontSize: 18, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    color: AppColors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const Padding(
@@ -407,7 +532,10 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                         isExpanded: true,
                         items: [
                           for (var month = 1; month <= 12; month++)
-                            DropdownMenuItem(value: month, child: Text(months[month - 1])),
+                            DropdownMenuItem(
+                              value: month,
+                              child: Text(months[month - 1]),
+                            ),
                         ],
                         onChanged: (value) {
                           if (value != null) {
@@ -423,7 +551,11 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                     DropdownButton<int>(
                       value: _year,
                       items: [
-                        for (var year = DateTime.now().year - 2; year <= DateTime.now().year + 1; year++)
+                        for (
+                          var year = DateTime.now().year - 2;
+                          year <= DateTime.now().year + 1;
+                          year++
+                        )
                           DropdownMenuItem(value: year, child: Text('$year')),
                       ],
                       onChanged: (value) {
@@ -467,13 +599,17 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                     ButtonSegment(value: 'selected', label: Text('Selected')),
                   ],
                   selected: {_scope},
-                  onSelectionChanged: (value) => setState(() => _scope = value.first),
+                  onSelectionChanged: (value) =>
+                      setState(() => _scope = value.first),
                 ),
               ),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Text(_error!, style: const TextStyle(color: Color(0xFFFF8D8D))),
+                  child: Text(
+                    _error!,
+                    style: const TextStyle(color: Color(0xFFFF8D8D)),
+                  ),
                 ),
               Expanded(
                 child: _scope != 'selected'
@@ -481,7 +617,7 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                         padding: const EdgeInsets.all(20),
                         child: Text(
                           _scope == 'admins'
-                              ? 'Downloads GM, tentative sheet, store keeper, and CEO rows only.'
+                              ? 'Downloads GM, tentative sheet, store keeper, and Director rows only.'
                               : 'Downloads every approved employee and admin.',
                           style: const TextStyle(color: AppColors.white),
                         ),
@@ -502,8 +638,15 @@ class _AttendanceSheetPickerState extends State<_AttendanceSheetPicker> {
                                   }
                                 });
                               },
-                              title: Text(person.name, style: const TextStyle(color: AppColors.white)),
-                              subtitle: Text(person.role),
+                              title: Text(
+                                person.name,
+                                style: const TextStyle(color: AppColors.white),
+                              ),
+                              subtitle: Text(
+                                person.role == 'CEO Super Admin'
+                                    ? 'Director'
+                                    : person.role,
+                              ),
                             ),
                         ],
                       ),

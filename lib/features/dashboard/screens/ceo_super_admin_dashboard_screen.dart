@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/profile_avatar.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../auth/screens/security_approval_dashboard_screen.dart';
 import '../../auth/screens/admin_account_creation_screen.dart';
@@ -19,6 +20,7 @@ import '../widgets/open_session_location_keeper.dart';
 import '../services/api_tentative_sheet_service.dart';
 import '../services/company_records_export.dart';
 import '../../payroll/screens/ceo_payroll_screen.dart';
+import '../../payroll/screens/salary_advance_management_screen.dart';
 
 class CeoSuperAdminDashboardScreen extends StatelessWidget {
   const CeoSuperAdminDashboardScreen({super.key, required this.session});
@@ -32,7 +34,7 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
         backgroundColor: AppColors.black,
         body: Center(
           child: Text(
-            'CEO access is required.',
+            'Director access is required.',
             style: TextStyle(color: AppColors.white),
           ),
         ),
@@ -41,299 +43,342 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
 
     return OpenSessionLocationKeeper(
       child: NotificationPopupHost(
-      child: Scaffold(
-      backgroundColor: AppColors.black,
-      appBar: AppBar(
-        title: const Text('CEO'),
-        backgroundColor: AppColors.darkSurface,
-        actions: [
-          NotificationBellButton(
-            onPressed: () => Navigator.of(
-              context,
-            ).pushNamed(AppRoutes.notifications, arguments: session),
-          ),
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: () => Navigator.of(
-              context,
-            ).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false),
-            icon: const Icon(Icons.logout_rounded),
-          ),
-        ],
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final columns = constraints.maxWidth >= 720 ? 4 : 3;
-          return CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate([
-                    Text(
-                      'Welcome, ${session.user.displayName ?? 'CEO'}',
-                      style: const TextStyle(
-                        color: AppColors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Highest authority · Company-wide oversight',
-                      style: TextStyle(
-                        color: AppColors.white.withValues(alpha: 0.64),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const _BackendStatusCard(),
-                    const SizedBox(height: 18),
-                    const Text(
-                      'CEO CONTROL CENTER',
-                      style: TextStyle(
-                        color: AppColors.primaryPurple,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ]),
-                ),
+        child: Scaffold(
+          backgroundColor: AppColors.black,
+          appBar: AppBar(
+            title: const Text('Director'),
+            backgroundColor: AppColors.darkSurface,
+            actions: [
+              NotificationBellButton(
+                onPressed: () => Navigator.of(
+                  context,
+                ).pushNamed(AppRoutes.notifications, arguments: session),
               ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                sliver: SliverGrid(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: 14,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 0.82,
-                  ),
-                  delegate: SliverChildListDelegate([
-                  _CeoAppTile(
-                    icon: Icons.inventory_2_outlined,
-                    title: 'My issued items',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const MyIssuedItemsScreen(),
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.admin_panel_settings_outlined,
-                    title: 'Extra Duties',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => DutyGrantsScreen(session: session),
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.how_to_reg_outlined,
-                    title: 'Employee Registrations',
-                    onTap: () => Navigator.of(context).pushNamed(
-                      AppRoutes.securityApprovals,
-                      arguments: SecurityApprovalRouteArguments(
-                        session: session,
-                        initialTab: SecurityApprovalTab.accounts,
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.groups_2_outlined,
-                    title: 'All User Accounts',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            CeoAccountManagementScreen(session: session),
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.fact_check_outlined,
-                    title: 'Leave Oversight',
-                    onTap: () => Navigator.of(
-                      context,
-                    ).pushNamed(AppRoutes.leaveManagement, arguments: session),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.schedule_outlined,
-                    title: 'Late Check-in Approvals',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            LateCheckInApprovalsScreen(session: session),
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.calendar_month_outlined,
-                    title: 'Monthly Attendance Sheet',
-                    onTap: () => downloadAttendanceSheet(context),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.table_view_outlined,
-                    title: 'Download Records',
-                    onTap: () => downloadCompanyRecords(context),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.location_on_outlined,
-                    title: 'Attendance & GPS Records',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            AttendanceOversightScreen(session: session),
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.payments_outlined,
-                    title: 'Salary & Payroll',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => CeoPayrollScreen(session: session),
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.assignment_outlined,
-                    title: 'Daily Work Reports',
-                    onTap: () => Navigator.of(
-                      context,
-                    ).pushNamed(AppRoutes.dailyWorkReports, arguments: session),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.receipt_long_outlined,
-                    title: 'Expense Claims',
-                    onTap: () => Navigator.of(
-                      context,
-                    ).pushNamed(AppRoutes.expenseManagement, arguments: session),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.notifications_none_rounded,
-                    title: 'Notifications',
-                    onTap: () => Navigator.of(
-                      context,
-                    ).pushNamed(AppRoutes.notifications, arguments: session),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.description_outlined,
-                    title: 'Tentative Sheets',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => TentativeSheetManagementScreen(
-                          session: session,
-                          service: const ApiTentativeSheetService(),
-                        ),
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.person_add_alt_1_outlined,
-                    title: 'Create Operations Account',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AdminAccountCreationScreen(),
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.storefront_outlined,
-                    title: 'Store Management',
-                    onTap: () => Navigator.of(
-                      context,
-                    ).pushNamed(AppRoutes.storeManagement, arguments: session),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.verified_user_outlined,
-                    title: 'Account Approval Requests',
-                    onTap: () => Navigator.of(context).pushNamed(
-                      AppRoutes.securityApprovals,
-                      arguments: SecurityApprovalRouteArguments(
-                        session: session,
-                        initialTab: SecurityApprovalTab.accounts,
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.phonelink_lock_outlined,
-                    title: 'Device Approval Requests',
-                    onTap: () => Navigator.of(context).pushNamed(
-                      AppRoutes.securityApprovals,
-                      arguments: SecurityApprovalRouteArguments(
-                        session: session,
-                        initialTab: SecurityApprovalTab.devices,
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.security_outlined,
-                    title: 'Security Logs',
-                    onTap: () => Navigator.of(context).pushNamed(
-                      AppRoutes.securityApprovals,
-                      arguments: SecurityApprovalRouteArguments(
-                        session: session,
-                        initialTab: SecurityApprovalTab.audit,
-                      ),
-                    ),
-                  ),
-                  _CeoAppTile(
-                    icon: Icons.settings_outlined,
-                    title: 'Audit Log & Company Settings',
-                    onTap: () => showDialog<void>(
-                      context: context,
-                      builder: (dialogContext) => AlertDialog(
-                        title: const Text('Company Controls'),
-                        content: Column(
-                          mainAxisSize: MainAxisSize.min,
+              IconButton(
+                tooltip: 'Sign out',
+                onPressed: () => Navigator.of(
+                  context,
+                ).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false),
+                icon: const Icon(Icons.logout_rounded),
+              ),
+            ],
+          ),
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 720 ? 4 : 3;
+              return CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    sliver: SliverList(
+                      delegate: SliverChildListDelegate([
+                        Row(
                           children: [
-                            ListTile(
-                              leading: const Icon(Icons.receipt_long_outlined),
-                              title: const Text('Open Audit Log'),
-                              onTap: () {
-                                Navigator.of(dialogContext).pop();
-                                Navigator.of(context).pushNamed(
-                                  AppRoutes.securityApprovals,
-                                  arguments: SecurityApprovalRouteArguments(
-                                    session: session,
-                                    initialTab: SecurityApprovalTab.audit,
-                                  ),
-                                );
-                              },
+                            ProfileAvatar(
+                              photoUrl: session.user.profile.photoUrl,
                             ),
-                            ListTile(
-                              leading: const Icon(Icons.settings_outlined),
-                              title: const Text('Open Leave Policy'),
-                              onTap: () {
-                                Navigator.of(dialogContext).pop();
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => LeaveManagementScreen(
-                                      session: session,
-                                      service:
-                                          const ApiLeaveManagementService(),
-                                      showBackButton: true,
-                                      initialPolicyTab: true,
-                                    ),
-                                  ),
-                                );
-                              },
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Text(
+                                'Welcome, ${session.user.displayName ?? 'Director'}',
+                                style: const TextStyle(
+                                  color: AppColors.white,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
                           ],
                         ),
-                      ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Highest authority · Company-wide oversight',
+                          style: TextStyle(
+                            color: AppColors.white.withValues(alpha: 0.64),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        const _BackendStatusCard(),
+                        const SizedBox(height: 18),
+                        const Text(
+                          'DIRECTOR CONTROL CENTER',
+                          style: TextStyle(
+                            color: AppColors.primaryPurple,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.1,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ]),
                     ),
                   ),
-                  ]),
-                ),
-              ),
-            ],
-          );
-        },
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisSpacing: 14,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: 0.82,
+                      ),
+                      delegate: SliverChildListDelegate([
+                        _CeoAppTile(
+                          icon: Icons.inventory_2_outlined,
+                          title: 'My issued items',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const MyIssuedItemsScreen(),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.admin_panel_settings_outlined,
+                          title: 'Extra Duties',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  DutyGrantsScreen(session: session),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.how_to_reg_outlined,
+                          title: 'Employee Registrations',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.securityApprovals,
+                            arguments: SecurityApprovalRouteArguments(
+                              session: session,
+                              initialTab: SecurityApprovalTab.accounts,
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.groups_2_outlined,
+                          title: 'All User Accounts',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  CeoAccountManagementScreen(session: session),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.fact_check_outlined,
+                          title: 'Leave Oversight',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.leaveManagement,
+                            arguments: session,
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.schedule_outlined,
+                          title: 'Late Check-in Approvals',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  LateCheckInApprovalsScreen(session: session),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.calendar_month_outlined,
+                          title: 'Monthly Attendance Sheet',
+                          onTap: () => downloadAttendanceSheet(context),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.table_view_outlined,
+                          title: 'Download Records',
+                          onTap: () => downloadCompanyRecords(context),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.location_on_outlined,
+                          title: 'Attendance & GPS Records',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  AttendanceOversightScreen(session: session),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.payments_outlined,
+                          title: 'Salary & Payroll',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  CeoPayrollScreen(session: session),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.account_balance_wallet_outlined,
+                          title: 'Salary Advance Management',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => SalaryAdvanceManagementScreen(
+                                session: session,
+                              ),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.assignment_outlined,
+                          title: 'Daily Work Reports',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.dailyWorkReports,
+                            arguments: session,
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.receipt_long_outlined,
+                          title: 'Expense Claims',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.expenseManagement,
+                            arguments: session,
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.notifications_none_rounded,
+                          title: 'Notifications',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.notifications,
+                            arguments: session,
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.description_outlined,
+                          title: 'Tentative Sheets',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => TentativeSheetManagementScreen(
+                                session: session,
+                                service: const ApiTentativeSheetService(),
+                              ),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.person_add_alt_1_outlined,
+                          title: 'Create Operations Account',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  const AdminAccountCreationScreen(),
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.storefront_outlined,
+                          title: 'Store Management',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.storeManagement,
+                            arguments: session,
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.apartment_outlined,
+                          title: 'Office Inventory',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.storeManagement,
+                            arguments: session,
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.verified_user_outlined,
+                          title: 'Account Approval Requests',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.securityApprovals,
+                            arguments: SecurityApprovalRouteArguments(
+                              session: session,
+                              initialTab: SecurityApprovalTab.accounts,
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.phonelink_lock_outlined,
+                          title: 'Device Approval Requests',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.securityApprovals,
+                            arguments: SecurityApprovalRouteArguments(
+                              session: session,
+                              initialTab: SecurityApprovalTab.devices,
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.security_outlined,
+                          title: 'Security Logs',
+                          onTap: () => Navigator.of(context).pushNamed(
+                            AppRoutes.securityApprovals,
+                            arguments: SecurityApprovalRouteArguments(
+                              session: session,
+                              initialTab: SecurityApprovalTab.audit,
+                            ),
+                          ),
+                        ),
+                        _CeoAppTile(
+                          icon: Icons.settings_outlined,
+                          title: 'Audit Log & Company Settings',
+                          onTap: () => showDialog<void>(
+                            context: context,
+                            builder: (dialogContext) => AlertDialog(
+                              title: const Text('Company Controls'),
+                              content: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  ListTile(
+                                    leading: const Icon(
+                                      Icons.receipt_long_outlined,
+                                    ),
+                                    title: const Text('Open Audit Log'),
+                                    onTap: () {
+                                      Navigator.of(dialogContext).pop();
+                                      Navigator.of(context).pushNamed(
+                                        AppRoutes.securityApprovals,
+                                        arguments:
+                                            SecurityApprovalRouteArguments(
+                                              session: session,
+                                              initialTab:
+                                                  SecurityApprovalTab.audit,
+                                            ),
+                                      );
+                                    },
+                                  ),
+                                  ListTile(
+                                    leading: const Icon(
+                                      Icons.settings_outlined,
+                                    ),
+                                    title: const Text('Open Leave Policy'),
+                                    onTap: () {
+                                      Navigator.of(dialogContext).pop();
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => LeaveManagementScreen(
+                                            session: session,
+                                            service:
+                                                const ApiLeaveManagementService(),
+                                            showBackButton: true,
+                                            initialPolicyTab: true,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
       ),
-    ),
-    ),
     );
   }
 }
@@ -454,4 +499,3 @@ class _BackendStatusCard extends StatelessWidget {
     );
   }
 }
-

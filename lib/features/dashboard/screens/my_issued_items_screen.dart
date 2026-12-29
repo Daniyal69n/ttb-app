@@ -102,14 +102,14 @@ class _MyIssuedItemsScreenState extends State<MyIssuedItemsScreen> {
                                 ),
                               ),
                               Text(
-                                '${issue.disposition}  •  Quantity ${issue.quantity}',
+                                '${issue.disposition}  •  Quantity ${issue.quantity}  •  ${issue.outcomeLabel}',
                                 style: const TextStyle(color: AppColors.white),
                               ),
-                              if (issue.disposition == 'Returnable')
+                              if (issue.disposition != 'Permanent')
                                 Text(
                                   issue.outstanding > 0
                                       ? 'Still with you: ${issue.outstanding}'
-                                      : 'Returned',
+                                      : issue.outcomeLabel,
                                   style: const TextStyle(color: AppColors.white),
                                 )
                               else
@@ -117,9 +117,30 @@ class _MyIssuedItemsScreenState extends State<MyIssuedItemsScreen> {
                                   'Issued to you',
                                   style: TextStyle(color: AppColors.white),
                                 ),
+                              if (issue.countSummary.isNotEmpty)
+                                Text(
+                                  issue.countSummary,
+                                  style: const TextStyle(color: AppColors.white),
+                                ),
+                              if (issue.issuedAt != null)
+                                Text(
+                                  'Issued ${formatStoreDateTime(issue.issuedAt)}',
+                                  style: TextStyle(
+                                    color: AppColors.white.withValues(alpha: 0.7),
+                                  ),
+                                ),
                               if (issue.purpose.isNotEmpty)
                                 Text(
                                   issue.purpose,
+                                  style: TextStyle(
+                                    color: AppColors.white.withValues(alpha: 0.7),
+                                  ),
+                                ),
+                              for (final row in issue.history)
+                                Text(
+                                  '${row.title}: ${row.quantity}'
+                                  '${row.notes.isEmpty ? '' : ' · ${row.notes}'}'
+                                  '${row.at == null ? '' : ' · ${formatStoreDateTime(row.at)}'}',
                                   style: TextStyle(
                                     color: AppColors.white.withValues(alpha: 0.7),
                                   ),

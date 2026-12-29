@@ -111,7 +111,10 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
     }
   }
 
-  Future<void> _applyLeave(LeaveManagementOverview? overview) async {
+  Future<void> _applyLeave(
+    LeaveManagementOverview? overview, {
+    LeaveApplication? existing,
+  }) async {
     final submitted = await showModalBottomSheet<LeaveApplication>(
       context: context,
       isScrollControlled: true,
@@ -122,6 +125,7 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
         balances: overview?.balances ?? const [],
         policy: overview?.policy,
         existingApplications: overview?.applications ?? const [],
+        existingApplication: existing,
       ),
     );
     if (!mounted || submitted == null) return;
@@ -131,7 +135,11 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
     });
     await _refresh();
     if (!mounted) return;
-    _showMessage('Application submitted · ${submitted.status.label}');
+    _showMessage(
+      existing == null
+          ? 'Application submitted · ${submitted.status.label}'
+          : 'Leave dates updated · ${submitted.status.label}',
+    );
   }
 
   List<LeaveApplication> _filteredApplications(
@@ -161,24 +169,31 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
 
   Future<void> _openDetails(
     LeaveApplication application,
-    LeavePolicy? policy,
-  ) async {
-    await showModalBottomSheet<void>(
+    LeaveManagementOverview overview, {
+    bool canEdit = false,
+  }) async {
+    final action = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) => _LeaveDetailsSheet(
         application: application,
-        policy: policy,
+        policy: overview.policy,
         canCancel:
             application.status == LeaveStatus.pending &&
-            policy?.allowPendingCancellation == true,
+            overview.policy?.allowPendingCancellation == true,
         onCancel: () => _cancelApplication(application),
+        onEdit: canEdit && application.status == LeaveStatus.pending
+            ? () => Navigator.of(context).pop('edit')
+            : null,
         onRequestChange: application.status == LeaveStatus.approved
             ? () => _requestLeaveChange(application)
             : null,
       ),
     );
+    if (action == 'edit' && mounted) {
+      await _applyLeave(overview, existing: application);
+    }
   }
 
   Future<void> _requestLeaveChange(LeaveApplication application) async {
@@ -315,6 +330,31 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
     }
   }
 
+  Future<void> _saveEmployeePolicy({
+    required String userId,
+    required Map<LeaveType, double> annualEntitlements,
+    bool useCompanyDefault = false,
+  }) async {
+    try {
+      await widget.service.saveEmployeePolicy(
+        userId: userId,
+        annualEntitlements: annualEntitlements,
+        useCompanyDefault: useCompanyDefault,
+      );
+      if (!mounted) return;
+      await _refresh();
+      if (mounted) {
+        _showMessage(
+          useCompanyDefault
+              ? 'Employee now uses the company leave policy.'
+              : 'Employee leave policy saved.',
+        );
+      }
+    } on LeaveManagementServiceException catch (error) {
+      if (mounted) _showMessage(error.message);
+    }
+  }
+
   Future<String?> _askRejectionReason() {
     return showDialog<String>(
       context: context,
@@ -400,7 +440,9 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
                           ),
                           _LeaveSection.policy => _LeavePolicyEditor(
                             policy: overview.policy,
+                            employees: overview.employees,
                             onSave: _savePolicy,
+                            onSaveEmployeePolicy: _saveEmployeePolicy,
                           ),
                         },
                         if (overview.policy?.isActive == true &&
@@ -409,6 +451,9 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
                           _HolidayCalendar(
                             companyHolidays: overview.policy!.companyHolidays,
                             gazettedHolidays: overview.policy!.gazettedHolidays,
+                            approvedLeaveDates: _approvedLeaveDatesFor(
+                              overview.applications,
+                            ),
                           ),
                         ],
                       ],
@@ -494,7 +539,11 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
               padding: const EdgeInsets.only(bottom: 11),
               child: _ApplicationCard(
                 application: application,
-                onDetails: () => _openDetails(application, overview.policy),
+                onDetails: () => _openDetails(
+                  application,
+                  overview,
+                  canEdit: true,
+                ),
               ),
             ),
       ],
@@ -588,7 +637,7 @@ class _LeaveManagementScreenState extends State<LeaveManagementScreen> {
               child: _ApplicationCard(
                 application: application,
                 showEmployeeId: true,
-                onDetails: () => _openDetails(application, overview.policy),
+                onDetails: () => _openDetails(application, overview),
                 approvalActions: Row(
                   children: [
                     Expanded(
@@ -868,10 +917,10 @@ class _LeavePolicyNotice extends StatelessWidget {
           isActive
               ? 'Company leave applications use the active policy settings.'
               : isConfigured
-              ? 'Saved policy settings are not active. The CEO can activate '
+              ? 'Saved policy settings are not active. The Director can activate '
                     'them from the Policy section.'
               : 'CL, SL, and EOL balances will not be calculated and those '
-                    'applications cannot be submitted until the CEO activates '
+                    'applications cannot be submitted until the Director activates '
                     'the policy.',
         ),
       ),
@@ -880,9 +929,15 @@ class _LeavePolicyNotice extends StatelessWidget {
 }
 
 class _LeavePolicyEditor extends StatefulWidget {
-  const _LeavePolicyEditor({required this.policy, required this.onSave});
+  const _LeavePolicyEditor({
+    required this.policy,
+    required this.employees,
+    required this.onSave,
+    required this.onSaveEmployeePolicy,
+  });
 
   final LeavePolicy? policy;
+  final List<LeavePolicyEmployee> employees;
   final Future<void> Function({
     required Map<LeaveType, double> annualEntitlements,
     required Iterable<DateTime> holidays,
@@ -891,6 +946,12 @@ class _LeavePolicyEditor extends StatefulWidget {
     Iterable<DateTime> companyHolidays,
   })
   onSave;
+  final Future<void> Function({
+    required String userId,
+    required Map<LeaveType, double> annualEntitlements,
+    bool useCompanyDefault,
+  })
+  onSaveEmployeePolicy;
 
   @override
   State<_LeavePolicyEditor> createState() => _LeavePolicyEditorState();
@@ -921,6 +982,13 @@ class _LeavePolicyEditorState extends State<_LeavePolicyEditor> {
   );
   String? _holidayCategoryError;
   bool _isSaving = false;
+  String? _selectedEmployeeId;
+  late final _employeeControllers = {
+    LeaveType.casual: TextEditingController(),
+    LeaveType.sick: TextEditingController(),
+    LeaveType.extraordinary: TextEditingController(),
+  };
+  bool _savingEmployeePolicy = false;
 
   TextEditingController _controllerFor(LeaveType type) => TextEditingController(
     text: widget.policy?.annualEntitlements[type]?.toString() ?? '',
@@ -948,7 +1016,65 @@ class _LeavePolicyEditorState extends State<_LeavePolicyEditor> {
     _gazettedHolidaysController
       ..removeListener(_refreshCalendar)
       ..dispose();
+    for (final controller in _employeeControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  void _selectEmployee(String? userId) {
+    setState(() {
+      _selectedEmployeeId = userId;
+      final override = userId == null
+          ? null
+          : widget.policy?.entitlementFor(userId);
+      for (final type in const [
+        LeaveType.casual,
+        LeaveType.sick,
+        LeaveType.extraordinary,
+      ]) {
+        final value =
+            override?.annualEntitlements[type] ??
+            widget.policy?.annualEntitlements[type];
+        _employeeControllers[type]!.text = value?.toString() ?? '';
+      }
+    });
+  }
+
+  Future<void> _saveSelectedEmployeePolicy({
+    bool useCompanyDefault = false,
+  }) async {
+    final userId = _selectedEmployeeId;
+    if (userId == null || _savingEmployeePolicy) return;
+    final entitlements = <LeaveType, double>{};
+    if (!useCompanyDefault) {
+      for (final type in const [
+        LeaveType.casual,
+        LeaveType.sick,
+        LeaveType.extraordinary,
+      ]) {
+        final parsed = double.tryParse(_employeeControllers[type]!.text.trim());
+        if (parsed == null || !parsed.isFinite || parsed < 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Enter a non-negative number of days.'),
+            ),
+          );
+          return;
+        }
+        entitlements[type] = parsed;
+      }
+    }
+    setState(() => _savingEmployeePolicy = true);
+    try {
+      await widget.onSaveEmployeePolicy(
+        userId: userId,
+        annualEntitlements: entitlements,
+        useCompanyDefault: useCompanyDefault,
+      );
+    } finally {
+      if (mounted) setState(() => _savingEmployeePolicy = false);
+    }
   }
 
   List<DateTime> _previewHolidayDates(TextEditingController controller) {
@@ -1032,12 +1158,77 @@ class _LeavePolicyEditorState extends State<_LeavePolicyEditor> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('CEO Leave Policy', style: Theme.of(context).textTheme.titleLarge),
+        Text('Director Leave Policy', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 6),
         const Text(
           'Configure annual entitlements. No day limits are assumed. '
           'Balances use approved leave only; unused days do not carry over.',
         ),
+        const SizedBox(height: 18),
+        const Text(
+          'Employee leave policy',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Select an employee to set a separate CL, SL, and EOL policy. '
+          'If none is saved, that employee uses the company policy below.',
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: _selectedEmployeeId,
+          decoration: const InputDecoration(labelText: 'Select employee'),
+          items: [
+            for (final employee in widget.employees)
+              DropdownMenuItem(
+                value: employee.id,
+                child: Text(
+                  employee.employeeId.isEmpty
+                      ? employee.fullName
+                      : '${employee.fullName} · ${employee.employeeId}',
+                ),
+              ),
+          ],
+          onChanged: _savingEmployeePolicy ? null : _selectEmployee,
+        ),
+        if (_selectedEmployeeId != null) ...[
+          const SizedBox(height: 12),
+          for (final type in const [
+            LeaveType.casual,
+            LeaveType.sick,
+            LeaveType.extraordinary,
+          ]) ...[
+            TextFormField(
+              controller: _employeeControllers[type],
+              decoration: InputDecoration(
+                labelText: '${type.label} days for this employee',
+                suffixText: 'days',
+              ),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            ),
+            const SizedBox(height: 12),
+          ],
+          FilledButton.icon(
+            onPressed: _savingEmployeePolicy
+                ? null
+                : () => _saveSelectedEmployeePolicy(),
+            icon: const Icon(Icons.person_outline),
+            label: const Text('Save employee leave policy'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: _savingEmployeePolicy
+                ? null
+                : () => _saveSelectedEmployeePolicy(useCompanyDefault: true),
+            child: const Text('Use company policy for this employee'),
+          ),
+        ],
+        const SizedBox(height: 22),
+        const Text(
+          'Company leave policy',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+        ),
+        const SizedBox(height: 12),
         const SizedBox(height: 16),
         for (final type in const [
           LeaveType.casual,
@@ -1130,10 +1321,12 @@ class _HolidayCalendar extends StatefulWidget {
   const _HolidayCalendar({
     required this.companyHolidays,
     required this.gazettedHolidays,
+    this.approvedLeaveDates = const {},
   });
 
   final Iterable<DateTime> companyHolidays;
   final Iterable<DateTime> gazettedHolidays;
+  final Iterable<DateTime> approvedLeaveDates;
 
   @override
   State<_HolidayCalendar> createState() => _HolidayCalendarState();
@@ -1145,6 +1338,7 @@ class _HolidayCalendarState extends State<_HolidayCalendar> {
   Set<String> get _companyKeys => widget.companyHolidays.map(_dateKey).toSet();
   Set<String> get _gazettedKeys =>
       widget.gazettedHolidays.map(_dateKey).toSet();
+  Set<String> get _leaveKeys => widget.approvedLeaveDates.map(_dateKey).toSet();
 
   @override
   Widget build(BuildContext context) {
@@ -1240,8 +1434,11 @@ class _HolidayCalendarState extends State<_HolidayCalendar> {
               final key = _dateKey(date);
               final gazetted = _gazettedKeys.contains(key);
               final company = _companyKeys.contains(key);
-              final locked = gazetted || company;
-              final color = gazetted
+              final onLeave = _leaveKeys.contains(key);
+              final locked = gazetted || company || onLeave;
+              final color = onLeave
+                  ? const Color(0xFFE53935)
+                  : gazetted
                   ? const Color(0xFFE56B8A)
                   : company
                   ? const Color(0xFFF2C14E)
@@ -1255,7 +1452,11 @@ class _HolidayCalendarState extends State<_HolidayCalendar> {
                 child: Text(
                   '$day',
                   style: TextStyle(
-                    color: locked ? AppColors.black : AppColors.white,
+                    color: onLeave
+                        ? AppColors.white
+                        : locked
+                        ? AppColors.black
+                        : AppColors.white,
                     fontWeight: locked ? FontWeight.w800 : FontWeight.w500,
                     fontSize: 12,
                   ),
@@ -1270,6 +1471,7 @@ class _HolidayCalendarState extends State<_HolidayCalendar> {
             children: const [
               _HolidayLegend(color: Color(0xFFF2C14E), label: 'Company holiday'),
               _HolidayLegend(color: Color(0xFFE56B8A), label: 'Gazetted holiday'),
+              _HolidayLegend(color: Color(0xFFE53935), label: 'Approved leave'),
             ],
           ),
         ],
@@ -1297,6 +1499,23 @@ class _HolidayLegend extends StatelessWidget {
       Text(label, style: const TextStyle(color: AppColors.white, fontSize: 11)),
     ],
   );
+}
+
+Set<DateTime> _approvedLeaveDatesFor(Iterable<LeaveApplication> applications) {
+  final dates = <DateTime>{};
+  for (final application in applications) {
+    if (application.status != LeaveStatus.approved) continue;
+    var cursor = _dateOnly(application.fromDate);
+    final end = _dateOnly(application.toDate);
+    while (!cursor.isAfter(end)) {
+      dates.add(cursor);
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    for (final day in application.dayBreakdown) {
+      dates.add(_dateOnly(day.date));
+    }
+  }
+  return dates;
 }
 
 const _monthNames = [
@@ -1928,6 +2147,7 @@ class _LeaveApplicationForm extends StatefulWidget {
     required this.balances,
     required this.policy,
     required this.existingApplications,
+    this.existingApplication,
   });
 
   final LeaveManagementService service;
@@ -1935,6 +2155,7 @@ class _LeaveApplicationForm extends StatefulWidget {
   final List<LeaveBalance> balances;
   final LeavePolicy? policy;
   final List<LeaveApplication> existingApplications;
+  final LeaveApplication? existingApplication;
 
   @override
   State<_LeaveApplicationForm> createState() => _LeaveApplicationFormState();
@@ -1956,6 +2177,24 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
   String? _doctorContentType;
 
   @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingApplication;
+    if (existing == null) return;
+    _type = existing.type;
+    _fromDate = _dateOnly(existing.fromDate);
+    _toDate = _dateOnly(existing.toDate);
+    _reasonController.text = existing.reason;
+    _startMinuteOfDay = existing.startMinuteOfDay;
+    _endMinuteOfDay = existing.endMinuteOfDay;
+    for (final day in existing.dayBreakdown) {
+      if (day.part != null) {
+        _dayParts[_dateKey(day.date)] = day.part!;
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _reasonController.dispose();
     super.dispose();
@@ -1973,17 +2212,26 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     return DateTime(today.year, today.month, today.day);
   }
 
+  Set<DateTime> get _approvedLeaveDates =>
+      _approvedLeaveDatesFor(widget.existingApplications);
+
   bool _isLockedHoliday(DateTime date) =>
       widget.policy?.holidays.contains(_dateOnly(date)) ?? false;
 
+  bool _isApprovedLeaveDate(DateTime date) =>
+      _approvedLeaveDates.contains(_dateOnly(date));
+
+  bool _isLockedDate(DateTime date) =>
+      _isLockedHoliday(date) || _isApprovedLeaveDate(date);
+
   DateTime _firstOpenDate(DateTime initial, DateTime first, DateTime last) {
     var cursor = _dateOnly(initial);
-    while (!cursor.isAfter(last) && _isLockedHoliday(cursor)) {
+    while (!cursor.isAfter(last) && _isLockedDate(cursor)) {
       cursor = cursor.add(const Duration(days: 1));
     }
     if (!cursor.isAfter(last) && !cursor.isBefore(first)) return cursor;
     cursor = _dateOnly(initial);
-    while (!cursor.isBefore(first) && _isLockedHoliday(cursor)) {
+    while (!cursor.isBefore(first) && _isLockedDate(cursor)) {
       cursor = cursor.subtract(const Duration(days: 1));
     }
     return cursor.isBefore(first) ? first : cursor;
@@ -2036,35 +2284,31 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       first,
       lastDate,
     );
-    final DateTime? selected;
-    if (_type == LeaveType.casual || _type == LeaveType.sick) {
-      selected = await showDialog<DateTime>(
-        context: context,
-        builder: (dialogContext) => _CasualLeaveDatePicker(
-          helpText: isStart ? 'Select from date' : 'Select to date',
-          initialDate: safeInitial.isAfter(lastDate) ? lastDate : safeInitial,
-          firstDate: first,
-          lastDate: lastDate,
-          otherDate: isStart ? _toDate : _fromDate,
-          pickingStart: isStart,
-          lockedDates: widget.policy?.holidays ?? const {},
-        ),
-      );
-    } else {
-      selected = await showDatePicker(
-        context: context,
+    final selected = await showDialog<DateTime>(
+      context: context,
+      builder: (dialogContext) => _CasualLeaveDatePicker(
+        helpText: isStart ? 'Select from date' : 'Select to date',
         initialDate: safeInitial.isAfter(lastDate) ? lastDate : safeInitial,
         firstDate: first,
         lastDate: lastDate,
-        currentDate: DateTime.now(),
-        helpText: isStart ? 'SELECT FROM DATE' : 'SELECT TO DATE',
-        selectableDayPredicate: (date) => !_isLockedHoliday(date),
-      );
-    }
+        otherDate: isStart ? _toDate : _fromDate,
+        pickingStart: isStart,
+        lockedDates: widget.policy?.holidays ?? const {},
+        approvedLeaveDates: _approvedLeaveDates,
+        limitFourDays: _type == LeaveType.casual || _type == LeaveType.sick,
+      ),
+    );
     if (!mounted || selected == null) return;
     final picked = _dateOnly(selected);
     if (_isLockedHoliday(picked)) {
       setState(() => _error = 'This date is a locked holiday. Leave cannot be applied on it.');
+      return;
+    }
+    if (_isApprovedLeaveDate(picked)) {
+      setState(
+        () => _error =
+            'This date already has approved leave and is locked on the calendar.',
+      );
       return;
     }
     var nextFrom = _fromDate;
@@ -2150,7 +2394,9 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
 
   String? _leaveConflict() {
     final waiting = widget.existingApplications.any(
-      (application) => application.status == LeaveStatus.pending,
+      (application) =>
+          application.status == LeaveStatus.pending &&
+          application.id != widget.existingApplication?.id,
     );
     if (waiting) {
       return 'You already have a leave waiting for approval. You can apply '
@@ -2160,6 +2406,10 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
     if (_dates.any(_isLockedHoliday) ||
         (_type == LeaveType.shortTime && _isLockedHoliday(_fromDate!))) {
       return 'Leave cannot be applied on a locked company or gazetted holiday.';
+    }
+    if (_dates.any(_isApprovedLeaveDate) ||
+        (_type == LeaveType.shortTime && _isApprovedLeaveDate(_fromDate!))) {
+      return 'These dates already have approved leave and are locked in red on the calendar.';
     }
     final requestedDates = _type == LeaveType.shortTime
         ? {_dateKey(_fromDate!)}
@@ -2202,6 +2452,10 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
         (_fromDate != null && _isLockedHoliday(_fromDate!))) {
       return 'Leave cannot be applied on a locked company or gazetted holiday.';
     }
+    if (_dates.any(_isApprovedLeaveDate) ||
+        (_fromDate != null && _isApprovedLeaveDate(_fromDate!))) {
+      return 'These dates already have approved leave and are locked in red on the calendar.';
+    }
     if (_type == LeaveType.shortTime) {
       if ((widget.policy?.nonWorkingWeekdays.contains(_fromDate!.weekday) ??
               _fromDate!.weekday == DateTime.sunday) ||
@@ -2231,7 +2485,7 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       return 'Enter a reason for your leave application.';
     }
     if (_type != LeaveType.shortTime && widget.policy?.isActive != true) {
-      return 'Leave policy not configured. Contact the CEO.';
+      return 'Leave policy not configured. Contact the Director.';
     }
     if (_type != LeaveType.shortTime && _balance == null) {
       return 'Your available balance is unavailable. Try refreshing.';
@@ -2330,7 +2584,13 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
       _error = null;
     });
     try {
-      final application = await widget.service.submitApplication(draft);
+      final existing = widget.existingApplication;
+      final application = existing == null
+          ? await widget.service.submitApplication(draft)
+          : await widget.service.updateApplication(
+              applicationId: existing.id,
+              draft: draft,
+            );
       if (!mounted) return;
       Navigator.pop(context, application);
     } on LeaveManagementServiceException catch (error) {
@@ -2363,9 +2623,11 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'Apply for Leave',
+                        widget.existingApplication == null
+                            ? 'Apply for Leave'
+                            : 'Edit leave dates',
                         style: TextStyle(
                           color: AppColors.white,
                           fontSize: 19,
@@ -2673,7 +2935,11 @@ class _LeaveApplicationFormState extends State<_LeaveApplicationForm> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Text('Submit Application'),
+                            : Text(
+                                widget.existingApplication == null
+                                    ? 'Submit Application'
+                                    : 'Save leave dates',
+                              ),
                       ),
                     ),
                   ],
@@ -2740,6 +3006,8 @@ class _CasualLeaveDatePicker extends StatefulWidget {
     required this.otherDate,
     required this.pickingStart,
     required this.lockedDates,
+    this.approvedLeaveDates = const {},
+    this.limitFourDays = false,
   });
 
   final String helpText;
@@ -2749,6 +3017,8 @@ class _CasualLeaveDatePicker extends StatefulWidget {
   final DateTime? otherDate;
   final bool pickingStart;
   final Set<DateTime> lockedDates;
+  final Set<DateTime> approvedLeaveDates;
+  final bool limitFourDays;
 
   @override
   State<_CasualLeaveDatePicker> createState() => _CasualLeaveDatePickerState();
@@ -2756,10 +3026,11 @@ class _CasualLeaveDatePicker extends StatefulWidget {
 
 class _CasualLeaveDatePickerState extends State<_CasualLeaveDatePicker> {
   late DateTime _selected = widget.initialDate;
-  var _calendarVersion = 0;
+  late DateTime _month = DateTime(_selected.year, _selected.month);
   String? _message;
 
   bool _overFourDays(DateTime picked) {
+    if (!widget.limitFourDays) return false;
     final other = widget.otherDate;
     if (other == null) return false;
     final from = widget.pickingStart ? picked : other;
@@ -2768,18 +3039,51 @@ class _CasualLeaveDatePickerState extends State<_CasualLeaveDatePicker> {
     return _calendarDayCount(from, to) > 4;
   }
 
+  bool _inRange(DateTime date) {
+    final day = _dateOnly(date);
+    return !day.isBefore(_dateOnly(widget.firstDate)) &&
+        !day.isAfter(_dateOnly(widget.lastDate));
+  }
+
+  void _pick(DateTime date) {
+    final picked = _dateOnly(date);
+    if (!_inRange(picked)) return;
+    if (widget.approvedLeaveDates.contains(picked)) {
+      setState(() => _message = 'Approved leave dates are locked in red.');
+      return;
+    }
+    if (widget.lockedDates.contains(picked)) {
+      setState(() => _message = 'This holiday date is locked.');
+      return;
+    }
+    if (_overFourDays(picked)) {
+      setState(() => _message = 'You can select only 4 days.');
+      return;
+    }
+    setState(() {
+      _selected = picked;
+      _message = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final firstWeekday = DateTime(_month.year, _month.month, 1).weekday;
+    final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
+    final leading = firstWeekday - 1;
     return AlertDialog(
       title: Text(widget.helpText),
       content: SizedBox(
         width: 340,
-        height: 400,
+        height: 420,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              _message ?? 'Select up to 4 calendar days. Holiday dates are locked.',
+              _message ??
+                  (widget.limitFourDays
+                      ? 'Select up to 4 calendar days. Holidays are locked. Approved leave is red.'
+                      : 'Holiday dates are locked. Approved leave is red.'),
               style: TextStyle(
                 color: _message == null
                     ? AppColors.white.withValues(alpha: 0.7)
@@ -2789,34 +3093,95 @@ class _CasualLeaveDatePickerState extends State<_CasualLeaveDatePicker> {
               ),
             ),
             const SizedBox(height: 8),
+            Row(
+              children: [
+                IconButton(
+                  onPressed: () => setState(() {
+                    _month = DateTime(_month.year, _month.month - 1);
+                  }),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+                Expanded(
+                  child: Text(
+                    '${_monthNames[_month.month - 1]} ${_month.year}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => setState(() {
+                    _month = DateTime(_month.year, _month.month + 1);
+                  }),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                for (final label in const ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+                  Expanded(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppColors.white.withValues(alpha: 0.55),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
             Expanded(
-              child: CalendarDatePicker(
-                key: ValueKey(_calendarVersion),
-                initialDate: _selected,
-                firstDate: widget.firstDate,
-                lastDate: widget.lastDate,
-                currentDate: DateTime.now(),
-                selectableDayPredicate: (date) =>
-                    !widget.lockedDates.contains(_dateOnly(date)),
-                onDateChanged: (picked) {
-                  if (widget.lockedDates.contains(_dateOnly(picked))) {
-                    setState(() {
-                      _message = 'This holiday date is locked.';
-                      _calendarVersion++;
-                    });
-                    return;
-                  }
-                  if (_overFourDays(picked)) {
-                    setState(() {
-                      _message = 'You can select only 4 days.';
-                      _calendarVersion++;
-                    });
-                    return;
-                  }
-                  setState(() {
-                    _selected = picked;
-                    _message = null;
-                  });
+              child: GridView.builder(
+                itemCount: leading + daysInMonth,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 7,
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 4,
+                ),
+                itemBuilder: (context, index) {
+                  if (index < leading) return const SizedBox.shrink();
+                  final date = DateTime(
+                    _month.year,
+                    _month.month,
+                    index - leading + 1,
+                  );
+                  final onLeave = widget.approvedLeaveDates.contains(date);
+                  final holiday = widget.lockedDates.contains(date);
+                  final enabled = _inRange(date) && !onLeave && !holiday;
+                  final selected = _dateOnly(_selected) == date;
+                  final color = onLeave
+                      ? const Color(0xFFE53935)
+                      : holiday
+                      ? const Color(0xFFF2C14E)
+                      : selected
+                      ? AppColors.primaryPurple
+                      : AppColors.white.withValues(alpha: 0.08);
+                  return InkWell(
+                    onTap: () => _pick(date),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '${date.day}',
+                        style: TextStyle(
+                          color: enabled || onLeave || selected
+                              ? AppColors.white
+                              : AppColors.white.withValues(alpha: 0.35),
+                          fontWeight: selected || onLeave
+                              ? FontWeight.w800
+                              : FontWeight.w500,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  );
                 },
               ),
             ),
@@ -2981,6 +3346,7 @@ class _LeaveDetailsSheet extends StatelessWidget {
     required this.canCancel,
     required this.onCancel,
     this.onRequestChange,
+    this.onEdit,
   });
 
   final LeaveApplication application;
@@ -2988,6 +3354,7 @@ class _LeaveDetailsSheet extends StatelessWidget {
   final bool canCancel;
   final VoidCallback onCancel;
   final VoidCallback? onRequestChange;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -3150,6 +3517,14 @@ class _LeaveDetailsSheet extends StatelessWidget {
               onPressed: onRequestChange,
               icon: const Icon(Icons.lock_outline_rounded),
               label: const Text('Request leave change'),
+            ),
+          ],
+          if (onEdit != null) ...[
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_calendar_outlined),
+              label: const Text('Edit leave dates'),
             ),
           ],
           if (canCancel && policy?.allowPendingCancellation == true) ...[

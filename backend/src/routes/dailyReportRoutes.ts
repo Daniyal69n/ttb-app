@@ -487,7 +487,7 @@ dailyReportRoutes.post("/:id/decision", requireAuth, async (req, res) => {
   }
   const override = req.auth!.role === "CEO Super Admin" && parsed.data.override === true;
   if (override && !parsed.data.reason) {
-    return fail(res, 400, "A reason is required for a CEO override", "VALIDATION_ERROR");
+    return fail(res, 400, "A reason is required for a Director override", "VALIDATION_ERROR");
   }
   if (req.auth!.role !== "CEO Super Admin" && !hasAnyDuty(req, ["dailyReports"])) {
     return fail(res, 403, "Daily report review duty is required", "FORBIDDEN");
@@ -631,7 +631,7 @@ dailyReportRoutes.post("/:id/correction-requests/:requestId/decision", requireAu
     return fail(res, 403, "Daily report review duty is required", "FORBIDDEN");
   }
   if (override && !parsed.data.reason) {
-    return fail(res, 400, "A reason is required for a CEO override", "VALIDATION_ERROR");
+    return fail(res, 400, "A reason is required for a Director override", "VALIDATION_ERROR");
   }
   const report = await DailyWorkReport.findById(req.params.id);
   if (!report) return fail(res, 404, "Daily report not found", "NOT_FOUND");

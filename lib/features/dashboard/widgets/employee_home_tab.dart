@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/widgets/profile_avatar.dart';
 import '../../auth/models/auth_session.dart';
 import '../models/employee_dashboard_data.dart';
 import '../models/employee_location.dart';
@@ -50,6 +51,7 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
   late Stream<EmployeeDashboardData> _dashboardData;
   bool _showAllClaims = false;
   bool _showAllReports = false;
+  String? _openSection;
 
   @override
   void initState() {
@@ -91,40 +93,82 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
                   const SizedBox(height: 18),
                   ExtraDutiesCard(session: widget.session),
                   const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const MyIssuedItemsScreen(),
+                  _HomeIconGrid(
+                    items: [
+                      _HomeIconItem(
+                        id: 'location',
+                        icon: Icons.my_location_rounded,
+                        label: 'Current GPS Location',
                       ),
-                    ),
-                    icon: const Icon(Icons.inventory_2_outlined),
-                    label: const Text('My issued items'),
+                      _HomeIconItem(
+                        id: 'attendance',
+                        icon: Icons.calendar_month_outlined,
+                        label: 'Annual Attendance',
+                      ),
+                      _HomeIconItem(
+                        id: 'expenses',
+                        icon: Icons.payments_outlined,
+                        label: 'Expense Summary',
+                      ),
+                      _HomeIconItem(
+                        id: 'reports',
+                        icon: Icons.description_outlined,
+                        label: 'Daily Reports',
+                      ),
+                      _HomeIconItem(
+                        id: 'issued',
+                        icon: Icons.inventory_2_outlined,
+                        label: 'My issued items',
+                      ),
+                    ],
+                    selectedId: _openSection,
+                    onSelected: (id) {
+                      if (id == 'issued') {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const MyIssuedItemsScreen(),
+                          ),
+                        );
+                        return;
+                      }
+                      setState(() {
+                        _openSection = _openSection == id ? null : id;
+                      });
+                    },
                   ),
                   if (snapshot.hasError) ...[
                     const SizedBox(height: 16),
                     _DataErrorCard(error: snapshot.error),
                   ],
-                  const SizedBox(height: 18),
-                  _buildLocationCard(context),
-                  const SizedBox(height: 24),
-                  _buildAnnualAttendance(
-                    context,
-                    snapshot.data?.attendance,
-                    isLoading:
-                        snapshot.connectionState == ConnectionState.waiting,
-                  ),
-                  const SizedBox(height: 18),
-                  _buildExpenseSummary(
-                    snapshot.data?.expenses,
-                    isLoading:
-                        snapshot.connectionState == ConnectionState.waiting,
-                  ),
-                  const SizedBox(height: 18),
-                  _buildDailyReportSummary(
-                    snapshot.data?.dailyReports,
-                    isLoading:
-                        snapshot.connectionState == ConnectionState.waiting,
-                  ),
+                  if (_openSection == 'location') ...[
+                    const SizedBox(height: 18),
+                    _buildLocationCard(context),
+                  ],
+                  if (_openSection == 'attendance') ...[
+                    const SizedBox(height: 18),
+                    _buildAnnualAttendance(
+                      context,
+                      snapshot.data?.attendance,
+                      isLoading:
+                          snapshot.connectionState == ConnectionState.waiting,
+                    ),
+                  ],
+                  if (_openSection == 'expenses') ...[
+                    const SizedBox(height: 18),
+                    _buildExpenseSummary(
+                      snapshot.data?.expenses,
+                      isLoading:
+                          snapshot.connectionState == ConnectionState.waiting,
+                    ),
+                  ],
+                  if (_openSection == 'reports') ...[
+                    const SizedBox(height: 18),
+                    _buildDailyReportSummary(
+                      snapshot.data?.dailyReports,
+                      isLoading:
+                          snapshot.connectionState == ConnectionState.waiting,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -150,15 +194,7 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        CircleAvatar(
-          radius: 25,
-          backgroundColor: AppColors.primaryPurple,
-          foregroundColor: AppColors.white,
-          child: Text(
-            _initials(displayName),
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-          ),
-        ),
+        ProfileAvatar(photoUrl: user.profile.photoUrl),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
@@ -231,15 +267,6 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
         ),
       ],
     );
-  }
-
-  String _initials(String name) {
-    final parts = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty);
-    if (parts.isEmpty) return '?';
-    return parts.take(2).map((part) => part[0].toUpperCase()).join();
   }
 
   Widget _buildLocationCard(BuildContext context) {
@@ -626,6 +653,13 @@ class _EmployeeHomeTabState extends State<EmployeeHomeTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildKpiGrid([
+                      _DashboardKpi(
+                        label: 'Advance in hand',
+                        value: _formatCurrency(expenses.advanceInHand),
+                        note: 'Advance already given',
+                        icon: Icons.account_balance_wallet_outlined,
+                        color: const Color(0xFF64B5F6),
+                      ),
                       _DashboardKpi(
                         label: 'This month',
                         value: _formatCurrency(expenses.monthToDateAmount),
@@ -1551,7 +1585,7 @@ class _RecentExpenseClaimTile extends StatelessWidget {
           date,
           if (claim.advanceApplied > 0)
             'Advance PKR ${claim.advanceApplied.toStringAsFixed(2)}'
-            ' · payable PKR ${claim.payableAmount.toStringAsFixed(2)}',
+                ' · payable PKR ${claim.payableAmount.toStringAsFixed(2)}',
         ].join(' · '),
         style: TextStyle(
           color: AppColors.white.withValues(alpha: 0.54),
@@ -1672,6 +1706,86 @@ class _DataErrorCard extends StatelessWidget {
         'Could not load employee activity data: $error',
         style: const TextStyle(color: Color(0xFFE47777), fontSize: 12),
       ),
+    );
+  }
+}
+
+class _HomeIconItem {
+  const _HomeIconItem({
+    required this.id,
+    required this.icon,
+    required this.label,
+  });
+
+  final String id;
+  final IconData icon;
+  final String label;
+}
+
+class _HomeIconGrid extends StatelessWidget {
+  const _HomeIconGrid({
+    required this.items,
+    required this.selectedId,
+    required this.onSelected,
+  });
+
+  final List<_HomeIconItem> items;
+  final String? selectedId;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: items.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 8,
+        childAspectRatio: 0.82,
+      ),
+      itemBuilder: (context, index) {
+        final item = items[index];
+        final selected = item.id == selectedId;
+        return InkWell(
+          onTap: () => onSelected(item.id),
+          borderRadius: BorderRadius.circular(16),
+          child: Column(
+            children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryPurple.withValues(
+                    alpha: selected ? 0.34 : 0.18,
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  border: selected
+                      ? Border.all(color: AppColors.primaryPurple)
+                      : null,
+                ),
+                child: Icon(item.icon, color: AppColors.primaryPurple, size: 28),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: Text(
+                  item.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.white,
+                    fontSize: 12,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

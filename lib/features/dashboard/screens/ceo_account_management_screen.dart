@@ -495,7 +495,7 @@ class _CeoAccountEditorScreenState extends State<_CeoAccountEditorScreen> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  'The primary CEO role and status are protected.',
+                  'The primary Director role and status are protected.',
                   style: TextStyle(color: AppColors.primaryPurple),
                 ),
               ),
@@ -582,6 +582,6 @@ class _CeoAccountEditorScreenState extends State<_CeoAccountEditorScreen> {
 
 String _roleName(String role) => switch (role) {
   'GM Admin' => 'GM',
-  'CEO Super Admin' => 'CEO',
+  'CEO Super Admin' => 'Director',
   _ => role,
 };
