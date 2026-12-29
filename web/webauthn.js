@@ -90,6 +90,15 @@
   }
 
   window.opsdeskWebAuthn = {
+    getBrowserDeviceId: function () {
+      const key = 'ttb-opsdesk-web-device-id';
+      let deviceId = window.localStorage.getItem(key);
+      if (!deviceId) {
+        deviceId = window.crypto.randomUUID();
+        window.localStorage.setItem(key, deviceId);
+      }
+      return deviceId;
+    },
     getCredentialId: function () {
       return window.localStorage.getItem(credentialStorageKey);
     },

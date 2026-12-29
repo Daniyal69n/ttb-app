@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/widgets/app_footer.dart';
+import '../models/auth_session.dart';
 import '../services/auth_service.dart';
 import '../services/security_approval_service.dart';
 import '../services/unconfigured_auth_service.dart';
@@ -80,32 +81,38 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
         rememberMe: _rememberMe,
       );
-      if (!mounted) return;
-
-      Navigator.of(
-        context,
-      ).pushReplacementNamed(AppRoutes.homeFor(session), arguments: session);
+      await _openSession(session);
     } on AuthException catch (error) {
-      var message = error.message;
-      final securityService = widget.securityService;
-      if (securityService != null) {
-        try {
-          await securityService.recordFailedLogin(
-            identifier: _identifierController.text,
-            reason: 'Authentication rejected.',
-          );
-        } on SecurityApprovalException catch (auditError) {
-          message =
-              '$message Security audit unavailable: ${auditError.message}';
-        }
-      }
-      if (mounted) {
-        setState(() => _errorMessage = message);
-      }
+      await _showAuthError(error);
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
       }
+    }
+  }
+
+  Future<void> _openSession(AuthSession session) async {
+    if (!mounted) return;
+    Navigator.of(
+      context,
+    ).pushReplacementNamed(AppRoutes.homeFor(session), arguments: session);
+  }
+
+  Future<void> _showAuthError(AuthException error) async {
+    var message = error.message;
+    final securityService = widget.securityService;
+    if (securityService != null) {
+      try {
+        await securityService.recordFailedLogin(
+          identifier: _identifierController.text,
+          reason: 'Authentication rejected.',
+        );
+      } on SecurityApprovalException catch (auditError) {
+        message = '$message Security audit unavailable: ${auditError.message}';
+      }
+    }
+    if (mounted) {
+      setState(() => _errorMessage = message);
     }
   }
 

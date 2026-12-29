@@ -673,6 +673,139 @@ authRoutes.post("/dev-login", loginLimiter, async (req, res) => {
   });
 });
 
+authRoutes.post("/web-login", loginLimiter, async (req, res) => {
+  const parsed = z.object({
+    identifier: z.string().min(3),
+    password: z.string().min(1),
+    deviceId: z.string().uuid(),
+    deviceModel: z.string().min(1).max(200),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, "Invalid login request", "VALIDATION_ERROR");
+  const identifier = parsed.data.identifier.trim().toLowerCase();
+  const user = await User.findOne({
+    $or: [
+      { email: identifier },
+      { phone: parsed.data.identifier.trim() },
+      { employeeId: parsed.data.identifier.trim() },
+    ],
+  }).select("+passwordHash +refreshTokenHash");
+  if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+    return fail(res, 401, "Invalid credentials", "INVALID_CREDENTIALS");
+  }
+  if (user.status !== "Approved") return fail(res, 403, "Account approval is pending or inactive", "ACCOUNT_INACTIVE");
+
+  const publicKey = `web:${parsed.data.deviceId}`;
+  let device = await RegisteredDevice.findOne({
+    user: user._id,
+    publicKey,
+    platform: "web",
+  });
+  if (device?.status === "Rejected" || device?.status === "Revoked") {
+    return fail(res, 403, "This browser is not approved. Request approval from an administrator.", "DEVICE_NOT_APPROVED");
+  }
+  if (device?.status === "Pending") {
+    return ok(res, { deviceEnrollmentRequired: true, requestId: device._id, status: "Pending" }, 202);
+  }
+  if (!device) {
+    const registeredKeys = user.role === "CEO Super Admin"
+      ? await RegisteredDevice.find({ user: user._id }, "publicKey webauthnCredentialId").lean()
+      : [];
+    const hasEverRegisteredSecureKey = registeredKeys.some((item) =>
+      Boolean(item.webauthnCredentialId) || parseDevicePublicKey(item.publicKey) !== null || String(item.publicKey).startsWith("web:")
+    );
+    const activeDeviceCount = user.role === "CEO Super Admin"
+      ? await RegisteredDevice.countDocuments({ user: user._id, status: "Active" })
+      : 0;
+    if (user.role === "CEO Super Admin" && !canAddCEODevice(activeDeviceCount)) {
+      return fail(
+        res,
+        409,
+        "Five Director devices are already active. Remove an existing device before adding another.",
+        "DEVICE_LIMIT_REACHED",
+      );
+    }
+    const automaticallyApproved = user.role === "CEO Super Admin" && !hasEverRegisteredSecureKey;
+    if (automaticallyApproved) {
+      await RegisteredDevice.updateMany(
+        { user: user._id, status: "Active" },
+        { $set: { status: "Revoked", revokedAt: new Date() } },
+      );
+      device = await RegisteredDevice.create({
+        user: user._id,
+        publicKey,
+        deviceModel: parsed.data.deviceModel,
+        platform: "web",
+        status: "Active",
+        approvedBy: user._id,
+      });
+    } else {
+      const previousActiveDevice = user.role === "CEO Super Admin"
+        ? null
+        : await RegisteredDevice.findOne({ user: user._id, status: "Active" }).sort({ createdAt: -1 });
+      device = await RegisteredDevice.create({
+        user: user._id,
+        publicKey,
+        deviceModel: parsed.data.deviceModel,
+        platform: "web",
+        status: "Pending",
+        ...(previousActiveDevice ? { replacementOf: previousActiveDevice._id } : {}),
+      });
+      const request = await DeviceBindingRequest.create({
+        user: user._id,
+        device: device._id,
+        type: deviceRequestType({
+          targetRole: user.role,
+          activeDeviceCount,
+          hasPreviousDevice: previousActiveDevice !== null,
+        }),
+        status: "Pending",
+      });
+      await AuditLog.create({
+        user: user._id,
+        role: user.role,
+        action: "DEVICE_BINDING_REQUESTED",
+        targetRecord: device._id.toString(),
+        newValue: {
+          status: "Pending",
+          platform: device.platform,
+          deviceModel: device.deviceModel,
+          requestType: request.type,
+        },
+      });
+      await Notification.create({
+        recipient: user._id,
+        type: "DEVICE_BINDING_REQUESTED",
+        title: "Device approval requested",
+        message: "Your browser is awaiting approval from an administrator.",
+      });
+      return ok(res, { deviceEnrollmentRequired: true, requestId: device._id, status: "Pending" }, 202);
+    }
+  }
+
+  const authVersion = user.authVersion ?? 0;
+  const access = accessToken(user._id, user.role, device._id, authVersion);
+  const refresh = refreshToken(user._id, user.role, device._id, authVersion);
+  device.refreshTokenHash = await bcrypt.hash(refresh, 12);
+  await device.save();
+  user.lastLoginAt = new Date();
+  await user.save();
+  return ok(res, {
+    accessToken: access,
+    refreshToken: refresh,
+    user: {
+      id: user._id,
+      employeeId: user.employeeId,
+      name: user.fullName,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      status: user.status,
+      grantedAuthorities: user.grantedAuthorities || [],
+      profile: user.profile,
+    },
+  });
+});
+
 authRoutes.post("/login", loginLimiter, async (req, res) => {
   const parsed = z.object({
     identifier: z.string().min(3),

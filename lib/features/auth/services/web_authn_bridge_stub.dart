@@ -1,5 +1,7 @@
 import '../../../core/network/api_client.dart';
 
+Future<String> browserDeviceId() => _unsupported();
+
 Future<String?> storedCredentialId() async => null;
 
 Future<String> createCredential(Map<String, dynamic> options) =>

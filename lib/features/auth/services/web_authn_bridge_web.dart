@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:js_interop';
 
+@JS('window.opsdeskWebAuthn.getBrowserDeviceId')
+external JSString _getBrowserDeviceId();
+
 @JS('window.opsdeskWebAuthn.getCredentialId')
 external JSString? _getCredentialId();
 
@@ -15,6 +18,8 @@ external void _saveCredentialId(JSString credentialId);
 
 @JS('window.opsdeskWebAuthn.clearCredentialId')
 external void _clearCredentialId();
+
+Future<String> browserDeviceId() async => _getBrowserDeviceId().toDart;
 
 Future<String?> storedCredentialId() async => _getCredentialId()?.toDart;
 

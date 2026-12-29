@@ -5,7 +5,7 @@ import '../models/auth_session.dart';
 import 'auth_service.dart';
 import 'device_identity_factory.dart';
 import 'device_identity_service.dart';
-import 'web_device_identity_service.dart';
+import 'web_authn_bridge.dart' as browser;
 
 class ApiAuthService implements AuthService {
   const ApiAuthService({
@@ -93,19 +93,16 @@ class ApiAuthService implements AuthService {
         });
         return _completeSignIn(response);
       }
-      final identityService = deviceIdentityService;
-      final webIdentity = identityService is WebDeviceIdentityService
-          ? identityService
-          : kIsWeb
-          ? const WebDeviceIdentityService()
-          : null;
-      if (webIdentity != null) {
-        return await _signInWithPasskey(
-          webIdentity,
-          identifier: identifier,
-          password: password,
-        );
+      if (kIsWeb) {
+        final response = await ApiClient.instance.post('/auth/web-login', {
+          'identifier': identifier,
+          'password': password,
+          'deviceId': await browser.browserDeviceId(),
+          'deviceModel': ApiClient.instance.deviceModel,
+        });
+        return _completeSignIn(response);
       }
+      final identityService = deviceIdentityService;
       final publicKey = await identityService.publicKey();
       final challengeResponse = await ApiClient.instance.post(
         '/auth/device/challenge',
@@ -133,79 +130,6 @@ class ApiAuthService implements AuthService {
     } on ApiException catch (error) {
       throw AuthException(error.message);
     }
-  }
-
-  Future<AuthSession> _signInWithPasskey(
-    WebDeviceIdentityService identityService, {
-    required String identifier,
-    required String password,
-  }) async {
-    final credentialId = await identityService.storedCredentialId();
-    if (credentialId != null) {
-      try {
-        final optionsResponse = await ApiClient.instance.post(
-          '/auth/webauthn/login/options',
-          {
-            'identifier': identifier,
-            'password': password,
-            'credentialId': credentialId,
-          },
-        );
-        final optionsData = _responseData(optionsResponse);
-        if (optionsData['deviceEnrollmentRequired'] == true) {
-          throw const AuthException(
-            'This browser device is awaiting approval.',
-          );
-        }
-        final options = _responseMap(optionsData['options']);
-        final challengeId = optionsData['challengeId'];
-        if (challengeId is! String) {
-          throw const ApiException('The passkey challenge response was invalid.');
-        }
-        final assertion = await identityService.getPasskeyAssertion(options);
-        final response = await ApiClient.instance.post(
-          '/auth/webauthn/login/verify',
-          {
-            'identifier': identifier,
-            'password': password,
-            'challengeId': challengeId,
-            'credential': assertion,
-          },
-        );
-        return _completeSignIn(response);
-      } on ApiException catch (error) {
-        if (error.code != 'WEBAUTHN_CREDENTIAL_NOT_FOUND') rethrow;
-        await identityService.clearCredentialId();
-      }
-    }
-
-    final optionsResponse = await ApiClient.instance.post(
-      '/auth/webauthn/register/options',
-      {'identifier': identifier, 'password': password},
-    );
-    final optionsData = _responseData(optionsResponse);
-    final challengeId = optionsData['challengeId'];
-    if (challengeId is! String) {
-      throw const ApiException('The passkey enrollment response was invalid.');
-    }
-    final options = _responseMap(optionsData['options']);
-    final credential = await identityService.createPasskey(options);
-    final newCredentialId = credential['id'];
-    if (newCredentialId is! String || newCredentialId.isEmpty) {
-      throw const ApiException('The browser did not return a passkey ID.');
-    }
-    await identityService.saveCredentialId(newCredentialId);
-    final response = await ApiClient.instance.post(
-      '/auth/webauthn/register/verify',
-      {
-        'identifier': identifier,
-        'password': password,
-        'challengeId': challengeId,
-        'deviceModel': ApiClient.instance.deviceModel,
-        'credential': credential,
-      },
-    );
-    return _completeSignIn(response);
   }
 
   Future<AuthSession> _completeSignIn(
@@ -237,13 +161,6 @@ class ApiAuthService implements AuthService {
       throw const ApiException('The authentication response was invalid.');
     }
     return Map<String, dynamic>.from(data);
-  }
-
-  Map<String, dynamic> _responseMap(Object? value) {
-    if (value is! Map) {
-      throw const ApiException('The passkey options were invalid.');
-    }
-    return Map<String, dynamic>.from(value);
   }
 
   @override
