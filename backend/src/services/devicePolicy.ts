@@ -1,14 +1,10 @@
-export const CEO_DEVICE_LIMIT = 5;
-
 /** Phone browsers often create a verified passkey that is synced or backed up. */
 export function isAcceptableWebPasskey(userVerified: boolean | undefined) {
   return userVerified === true;
 }
 
 export function canAddCEODevice(activeDeviceCount: number): boolean {
-  return Number.isInteger(activeDeviceCount) &&
-    activeDeviceCount >= 0 &&
-    activeDeviceCount < CEO_DEVICE_LIMIT;
+  return Number.isInteger(activeDeviceCount) && activeDeviceCount >= 0;
 }
 
 export function canDecideDeviceRequest(input: {

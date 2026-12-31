@@ -20,7 +20,7 @@ import { AccountApproval, AuditLog, DeviceChallenge, Notification, RegisteredDev
 import { accessToken, hashPassword, isCurrentAuthVersion, refreshToken, verifyPassword } from "../services/authService.js";
 import { nextEmployeeCode } from "../services/employeeIds.js";
 import { parseDevicePublicKey, verifyDeviceProof } from "../services/deviceProof.js";
-import { canAddCEODevice, deviceRequestType, isAcceptableWebPasskey } from "../services/devicePolicy.js";
+import { deviceRequestType, isAcceptableWebPasskey } from "../services/devicePolicy.js";
 import { fail, ok } from "../utils/http.js";
 
 export const authRoutes = Router();
@@ -107,6 +107,39 @@ async function storeProfilePhoto(photo: z.infer<typeof photoSchema>) {
     secureUrl: uploaded.secure_url as string,
     uploadedAt: new Date(),
   };
+}
+
+async function activateDirectorDevice(input: {
+  userId: mongoose.Types.ObjectId;
+  publicKey: string;
+  deviceModel: string;
+  platform: "android" | "ios" | "web";
+}) {
+  const existing = await RegisteredDevice.findOne({
+    user: input.userId,
+    publicKey: input.publicKey,
+  });
+  if (existing) {
+    existing.status = "Active";
+    existing.deviceModel = input.deviceModel;
+    existing.platform = input.platform;
+    existing.approvedBy = input.userId;
+    existing.revokedAt = undefined;
+    await existing.save();
+    await DeviceBindingRequest.updateMany(
+      { device: existing._id, status: "Pending" },
+      { $set: { status: "Approved", approver: input.userId, decidedAt: new Date(), reason: "Director devices sign in without approval" } },
+    );
+    return existing;
+  }
+  return RegisteredDevice.create({
+    user: input.userId,
+    publicKey: input.publicKey,
+    deviceModel: input.deviceModel,
+    platform: input.platform,
+    status: "Active",
+    approvedBy: input.userId,
+  });
 }
 
 authRoutes.post("/bootstrap/ceo", bootstrapLimiter, async (req, res) => {
@@ -218,17 +251,6 @@ authRoutes.post("/webauthn/register/options", webAuthnLimiter, async (req, res) 
     return fail(res, 401, "Invalid credentials", "INVALID_CREDENTIALS");
   }
   if (user.status !== "Approved") return fail(res, 403, "Account approval is pending or inactive", "ACCOUNT_INACTIVE");
-  if (
-    user.role === "CEO Super Admin" &&
-    !canAddCEODevice(await RegisteredDevice.countDocuments({ user: user._id, status: "Active" }))
-  ) {
-    return fail(
-      res,
-      409,
-      "Five Director devices are already active. Remove an existing device before adding another.",
-      "DEVICE_LIMIT_REACHED",
-    );
-  }
 
   const registeredCredentials = await RegisteredDevice.find({
     user: user._id,
@@ -352,33 +374,15 @@ authRoutes.post("/webauthn/register/verify", webAuthnLimiter, async (req, res) =
         user: currentUser._id,
         status: "Active",
       }).session(session);
-      if (currentUser.role === "CEO Super Admin" && !canAddCEODevice(activeCount)) {
-        throw new WebAuthnFlowError(
-          "Five Director devices are already active. Remove an existing device before adding another.",
-          409,
-          "DEVICE_LIMIT_REACHED",
-        );
-      }
       if (registeredKeys.some((item) => item.webauthnCredentialId === credential.id)) {
         throw new WebAuthnFlowError("This passkey is already registered", 409, "CONFLICT");
       }
-      const hasEverRegisteredSecureKey = registeredKeys.some((item) =>
-        Boolean(item.webauthnCredentialId) || parseDevicePublicKey(item.publicKey) !== null
-      );
-      automaticallyApproved =
-        currentUser.role === "CEO Super Admin" && !hasEverRegisteredSecureKey;
+      automaticallyApproved = currentUser.role === "CEO Super Admin";
       const previousActiveDevice = currentUser.role === "CEO Super Admin" || automaticallyApproved
         ? null
         : await RegisteredDevice.findOne({ user: currentUser._id, status: "Active" })
             .sort({ createdAt: -1 })
             .session(session);
-      if (automaticallyApproved) {
-        await RegisteredDevice.updateMany(
-          { user: currentUser._id, status: "Active" },
-          { $set: { status: "Revoked", revokedAt: new Date() } },
-          { session },
-        );
-      }
       const [device] = await RegisteredDevice.create([{
         user: currentUser._id,
         publicKey: `webauthn:${credential.id}`,
@@ -596,8 +600,13 @@ authRoutes.post("/webauthn/login/verify", webAuthnLimiter, async (req, res) => {
   }
   device.webauthnCounter = verification.authenticationInfo.newCounter;
   if (device.status === "Pending") {
-    await device.save();
-    return ok(res, { deviceEnrollmentRequired: true, status: "Pending" }, 202);
+    if (user.role === "CEO Super Admin") {
+      device.status = "Active";
+      device.approvedBy = user._id;
+    } else {
+      await device.save();
+      return ok(res, { deviceEnrollmentRequired: true, status: "Pending" }, 202);
+    }
   }
   const authVersion = user.authVersion ?? 0;
   const access = accessToken(user._id, user.role, device._id, authVersion);
@@ -701,48 +710,22 @@ authRoutes.post("/web-login", loginLimiter, async (req, res) => {
     publicKey,
     platform: "web",
   });
-  if (device?.status === "Rejected" || device?.status === "Revoked") {
-    return fail(res, 403, "This browser is not approved. Request approval from an administrator.", "DEVICE_NOT_APPROVED");
-  }
-  if (device?.status === "Pending") {
-    return ok(res, { deviceEnrollmentRequired: true, requestId: device._id, status: "Pending" }, 202);
-  }
-  if (!device) {
-    const registeredKeys = user.role === "CEO Super Admin"
-      ? await RegisteredDevice.find({ user: user._id }, "publicKey webauthnCredentialId").lean()
-      : [];
-    const hasEverRegisteredSecureKey = registeredKeys.some((item) =>
-      Boolean(item.webauthnCredentialId) || parseDevicePublicKey(item.publicKey) !== null || String(item.publicKey).startsWith("web:")
-    );
-    const activeDeviceCount = user.role === "CEO Super Admin"
-      ? await RegisteredDevice.countDocuments({ user: user._id, status: "Active" })
-      : 0;
-    if (user.role === "CEO Super Admin" && !canAddCEODevice(activeDeviceCount)) {
-      return fail(
-        res,
-        409,
-        "Five Director devices are already active. Remove an existing device before adding another.",
-        "DEVICE_LIMIT_REACHED",
-      );
+  if (user.role === "CEO Super Admin") {
+    device = await activateDirectorDevice({
+      userId: user._id,
+      publicKey,
+      deviceModel: parsed.data.deviceModel,
+      platform: "web",
+    });
+  } else {
+    if (device?.status === "Rejected" || device?.status === "Revoked") {
+      return fail(res, 403, "This browser is not approved. Request approval from an administrator.", "DEVICE_NOT_APPROVED");
     }
-    const automaticallyApproved = user.role === "CEO Super Admin" && !hasEverRegisteredSecureKey;
-    if (automaticallyApproved) {
-      await RegisteredDevice.updateMany(
-        { user: user._id, status: "Active" },
-        { $set: { status: "Revoked", revokedAt: new Date() } },
-      );
-      device = await RegisteredDevice.create({
-        user: user._id,
-        publicKey,
-        deviceModel: parsed.data.deviceModel,
-        platform: "web",
-        status: "Active",
-        approvedBy: user._id,
-      });
-    } else {
-      const previousActiveDevice = user.role === "CEO Super Admin"
-        ? null
-        : await RegisteredDevice.findOne({ user: user._id, status: "Active" }).sort({ createdAt: -1 });
+    if (device?.status === "Pending") {
+      return ok(res, { deviceEnrollmentRequired: true, requestId: device._id, status: "Pending" }, 202);
+    }
+    if (!device) {
+      const previousActiveDevice = await RegisteredDevice.findOne({ user: user._id, status: "Active" }).sort({ createdAt: -1 });
       device = await RegisteredDevice.create({
         user: user._id,
         publicKey,
@@ -756,7 +739,7 @@ authRoutes.post("/web-login", loginLimiter, async (req, res) => {
         device: device._id,
         type: deviceRequestType({
           targetRole: user.role,
-          activeDeviceCount,
+          activeDeviceCount: 0,
           hasPreviousDevice: previousActiveDevice !== null,
         }),
         status: "Pending",
@@ -849,52 +832,15 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
     return fail(res, 403, "The registered device platform does not match.", "DEVICE_PLATFORM_MISMATCH");
   }
   if (!activeDevice) {
-    const alreadyRequested = await RegisteredDevice.findOne({ user: user._id, publicKey: parsed.data.publicKey });
-    const registeredKeys = user.role === "CEO Super Admin"
-      ? await RegisteredDevice.find({ user: user._id }, "publicKey webauthnCredentialId").lean()
-      : [];
-    const hasEverRegisteredSecureKey = registeredKeys.some((device) =>
-      Boolean(device.webauthnCredentialId) || parseDevicePublicKey(device.publicKey) !== null
-    );
-    const activeDeviceCount = user.role === "CEO Super Admin"
-      ? await RegisteredDevice.countDocuments({ user: user._id, status: "Active" })
-      : 0;
-    if (user.role === "CEO Super Admin" && !canAddCEODevice(activeDeviceCount)) {
-      return fail(
-        res,
-        409,
-        "Five Director devices are already active. Remove an existing device before adding another.",
-        "DEVICE_LIMIT_REACHED",
-      );
-    }
-    if (user.role === "CEO Super Admin" && !hasEverRegisteredSecureKey) {
-      await RegisteredDevice.updateMany(
-        { user: user._id, status: "Active" },
-        { $set: { status: "Revoked", revokedAt: new Date() } },
-      );
-      activeDevice = await RegisteredDevice.create({
-        user: user._id,
+    if (user.role === "CEO Super Admin") {
+      activeDevice = await activateDirectorDevice({
+        userId: user._id,
         publicKey: parsed.data.publicKey,
         deviceModel: parsed.data.deviceModel,
         platform: parsed.data.platform,
-        status: "Active",
-        approvedBy: user._id,
-      });
-      await User.collection.updateOne({ _id: user._id }, { $unset: { bootstrapDeviceTokenHash: "" } });
-      await AuditLog.create({
-        user: user._id,
-        role: user.role,
-        action: registeredKeys.length === 0 ? "CEO_INITIAL_DEVICE_ENROLLED" : "CEO_LEGACY_DEVICE_KEY_MIGRATED",
-        targetRecord: activeDevice._id.toString(),
-        previousValue: { legacyDevicesRevoked: registeredKeys.length },
-        newValue: {
-          status: "Active",
-          platform: activeDevice.platform,
-          deviceModel: activeDevice.deviceModel,
-          keyType: "P-256",
-        },
       });
     } else {
+      const alreadyRequested = await RegisteredDevice.findOne({ user: user._id, publicKey: parsed.data.publicKey });
       if (alreadyRequested && alreadyRequested.platform !== parsed.data.platform) {
         return fail(res, 403, "The registered device platform does not match.", "DEVICE_PLATFORM_MISMATCH");
       }
@@ -902,12 +848,10 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
         return fail(res, 403, "This device is not approved. Request approval from an administrator.", "DEVICE_NOT_APPROVED");
       }
       if (!alreadyRequested) {
-        const previousActiveDevice = user.role === "CEO Super Admin"
-          ? null
-          : await RegisteredDevice.findOne({
-              user: user._id,
-              status: "Active",
-            }).sort({ createdAt: -1 });
+        const previousActiveDevice = await RegisteredDevice.findOne({
+          user: user._id,
+          status: "Active",
+        }).sort({ createdAt: -1 });
         const device = await RegisteredDevice.create({
           user: user._id,
           publicKey: parsed.data.publicKey,
@@ -919,11 +863,11 @@ authRoutes.post("/login", loginLimiter, async (req, res) => {
         const request = await DeviceBindingRequest.create({
           user: user._id,
           device: device._id,
-            type: deviceRequestType({
-              targetRole: user.role,
-              activeDeviceCount,
-              hasPreviousDevice: previousActiveDevice !== null,
-            }),
+          type: deviceRequestType({
+            targetRole: user.role,
+            activeDeviceCount: 0,
+            hasPreviousDevice: previousActiveDevice !== null,
+          }),
           status: "Pending",
         });
         await AuditLog.create({

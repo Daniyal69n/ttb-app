@@ -35,9 +35,10 @@ describe("CEO device policy", () => {
     })).toBe(false);
   });
 
-  it("blocks a sixth active CEO device until one is removed", () => {
+  it("lets the Director keep signing in after several devices are already active", () => {
     expect(canAddCEODevice(4)).toBe(true);
-    expect(canAddCEODevice(5)).toBe(false);
+    expect(canAddCEODevice(5)).toBe(true);
+    expect(canAddCEODevice(12)).toBe(true);
   });
 
   it("accepts a verified browser passkey even when the phone backs it up", () => {
