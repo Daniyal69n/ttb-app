@@ -45,12 +45,17 @@ class AuthUser {
   bool get hasProfilePhoto =>
       profile.photoUrl != null && profile.photoUrl!.trim().isNotEmpty;
 
-  AuthUser copyWith({EmployeeProfile? profile}) => AuthUser(
+  AuthUser copyWith({
+    String? email,
+    String? employeeId,
+    String? displayName,
+    EmployeeProfile? profile,
+  }) => AuthUser(
     id: id,
-    email: email,
+    email: email ?? this.email,
     role: role,
-    employeeId: employeeId,
-    displayName: displayName,
+    employeeId: employeeId ?? this.employeeId,
+    displayName: displayName ?? this.displayName,
     profile: profile ?? this.profile,
     authorities: authorities,
   );

@@ -26,6 +26,7 @@ import { fail, ok } from "../utils/http.js";
 export const authRoutes = Router();
 cloudinary.config(cloudinarySdkConfig);
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false });
+const passwordChangeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
 const deviceChallengeLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const registrationLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
 const bootstrapLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 3, standardHeaders: true, legacyHeaders: false });
@@ -1413,6 +1414,55 @@ authRoutes.patch("/profile", requireAuth, async (req, res) => {
     }
     throw error;
   }
+});
+
+authRoutes.patch("/password", requireAuth, passwordChangeLimiter, async (req, res) => {
+  const parsed = z.object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: z.string().min(12).max(128),
+    confirmPassword: z.string().min(12).max(128),
+  }).strict().refine((value) => value.newPassword === value.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  }).safeParse(req.body);
+  if (!parsed.success) return fail(res, 400, parsed.error.issues[0]?.message || "Password details are invalid", "VALIDATION_ERROR");
+  if (parsed.data.currentPassword === parsed.data.newPassword) {
+    return fail(res, 400, "Choose a new password that is different from the current password", "VALIDATION_ERROR");
+  }
+
+  const deviceId = req.auth!.deviceId;
+  if (!deviceId) return fail(res, 403, "Active approved device required", "DEVICE_INACTIVE");
+
+  const user = await User.findById(req.auth!.userId).select("+passwordHash");
+  if (!user || !(await verifyPassword(parsed.data.currentPassword, user.passwordHash))) {
+    return fail(res, 401, "Current password is incorrect", "INVALID_CREDENTIALS");
+  }
+
+  const nextVersion = (user.authVersion ?? 0) + 1;
+  user.passwordHash = await hashPassword(parsed.data.newPassword);
+  user.authVersion = nextVersion;
+  const access = accessToken(req.auth!.userId, user.role, deviceId, nextVersion);
+  const refresh = refreshToken(req.auth!.userId, user.role, deviceId, nextVersion);
+  await user.save();
+  await RegisteredDevice.updateMany(
+    { user: user._id, _id: { $ne: deviceId } },
+    { $unset: { refreshTokenHash: 1 } },
+  );
+  await RegisteredDevice.updateOne(
+    { _id: deviceId, user: user._id, status: "Active" },
+    { $set: { refreshTokenHash: await bcrypt.hash(refresh, 12) } },
+  );
+  await AuditLog.create({
+    user: user._id,
+    role: user.role,
+    action: "PASSWORD_CHANGED",
+    targetRecord: user._id.toString(),
+    previousValue: { passwordChanged: false },
+    newValue: { passwordChanged: true },
+    reason: "Account password changed by the signed-in user",
+    device: deviceId,
+  });
+  return ok(res, { accessToken: access, refreshToken: refresh, passwordChanged: true });
 });
 
 authRoutes.get("/approvals/accounts", requireAuth, allowRoleOrDuty(["CEO Super Admin"], "accountApproval"), async (req, res) => {

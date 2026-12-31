@@ -12,6 +12,7 @@ import 'late_check_in_approvals_screen.dart';
 import 'admin_tentative_sheet_screen.dart';
 import 'ceo_account_management_screen.dart';
 import 'duty_grants_screen.dart';
+import 'director_profile_screen.dart';
 import 'my_issued_items_screen.dart';
 import 'leave_management_screen.dart';
 import '../services/api_leave_management_service.dart';
@@ -22,13 +23,47 @@ import '../services/company_records_export.dart';
 import '../../payroll/screens/ceo_payroll_screen.dart';
 import '../../payroll/screens/salary_advance_management_screen.dart';
 
-class CeoSuperAdminDashboardScreen extends StatelessWidget {
+class CeoSuperAdminDashboardScreen extends StatefulWidget {
   const CeoSuperAdminDashboardScreen({super.key, required this.session});
 
   final AuthSession session;
 
   @override
+  State<CeoSuperAdminDashboardScreen> createState() =>
+      _CeoSuperAdminDashboardScreenState();
+}
+
+class _CeoSuperAdminDashboardScreenState
+    extends State<CeoSuperAdminDashboardScreen> {
+  late AuthSession _session;
+
+  @override
+  void initState() {
+    super.initState();
+    _session = widget.session;
+  }
+
+  @override
+  void didUpdateWidget(covariant CeoSuperAdminDashboardScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      _session = widget.session;
+    }
+  }
+
+  Future<void> _openDirectorProfile() async {
+    final updated = await Navigator.of(context).push<AuthSession>(
+      MaterialPageRoute<AuthSession>(
+        builder: (_) => DirectorProfileScreen(session: _session),
+      ),
+    );
+    if (!mounted || updated == null) return;
+    setState(() => _session = updated);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final session = _session;
     if (session.user.role != UserRole.ceoSuperAdmin) {
       return const Scaffold(
         backgroundColor: AppColors.black,
@@ -74,8 +109,9 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
                       delegate: SliverChildListDelegate([
                         Row(
                           children: [
-                            ProfileAvatar(
+                            _DirectorAvatarButton(
                               photoUrl: session.user.profile.photoUrl,
+                              onPressed: _openDirectorProfile,
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -381,6 +417,54 @@ class CeoSuperAdminDashboardScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DirectorAvatarButton extends StatelessWidget {
+  const _DirectorAvatarButton({
+    required this.photoUrl,
+    required this.onPressed,
+  });
+
+  final String? photoUrl;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'Edit Director profile',
+    child: InkWell(
+      key: const ValueKey('director-edit-profile'),
+      onTap: onPressed,
+      customBorder: const CircleBorder(),
+      child: SizedBox(
+        width: 58,
+        height: 58,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            ProfileAvatar(photoUrl: photoUrl),
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: AppColors.primaryPurple,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.black, width: 2),
+                ),
+                child: const Icon(
+                  Icons.edit_rounded,
+                  size: 12,
+                  color: AppColors.white,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _CeoAppTile extends StatelessWidget {

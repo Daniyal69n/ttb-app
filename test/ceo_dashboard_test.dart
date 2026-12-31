@@ -40,6 +40,26 @@ void main() {
     );
   });
 
+  testWidgets('Director picture shows a pencil edit button', (tester) async {
+    final session = AuthSession(
+      user: const AuthUser(
+        id: 'ceo-id',
+        email: 'ceo@example.test',
+        role: UserRole.ceoSuperAdmin,
+        displayName: 'Touqeer Irshad',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark,
+        home: CeoSuperAdminDashboardScreen(session: session),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('director-edit-profile')), findsOneWidget);
+    expect(find.byIcon(Icons.edit_rounded), findsOneWidget);
+  });
+
   testWidgets('CEO dashboard exposes salary and payroll management', (
     tester,
   ) async {
